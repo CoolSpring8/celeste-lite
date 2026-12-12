@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { DEFAULT_ASSIST_OPTIONS } from "../../src/assists.ts";
 import { PLAYER_GEOMETRY, WORLD } from "../../src/constants.ts";
 import type { LevelEntitySpec } from "../../src/entities/types.ts";
 import {
@@ -57,6 +58,23 @@ describe("Checklist mechanics", () => {
     expect(leave.vy).toBe(graze.vy);
     expect(leave.stamina).toBe(110);
     expect(leave.dashesLeft).toBe(1);
+  });
+
+  test("spike overlap blocks a ground dash refill even while moving away, except with invincibility", () => {
+    const specs: LevelEntitySpec[] = [{ kind: "spike", col: 10, row: 19, dir: "right" }];
+    withFloor(specs);
+    const world = buildWorld(specs);
+    for (const invincibility of [false, true]) {
+      const player = createPlayerOnFloor(world, 86);
+      player.setAssistOptions({ ...DEFAULT_ASSIST_OPTIONS, invincibility });
+      player.dashesLeft = 0;
+      player.vx = 90;
+      expect(world.collidesWithSpike(player.getHurtboxBounds(), player.vx, player.vy)).toBeNull();
+      stepOnce(player, makeInput({ x: 1 }));
+      expect(player.dashesLeft).toBe(invincibility ? 1 : 0);
+      stepOnce(player, makeInput({ x: 1 }));
+      expect(player.dashesLeft).toBe(1);
+    }
   });
 
   test("directional spikes are safe only while moving in the direction they point", () => {

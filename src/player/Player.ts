@@ -257,15 +257,12 @@ export class Player extends Actor {
       this.dashRefillCooldownTimer = stepTimer(this.dashRefillCooldownTimer, dt);
     } else if (this.assistOptions.airDashes === "infinite") {
       this.refillDash();
-    } else {
-      const hurtbox = this.getHurtboxBounds();
-      if (
-        this.onGround &&
-        this.dashesLeft < this.maxAirDashes() &&
-        !this.world.collidesWithSpikeAt(hurtbox.x, hurtbox.y, hurtbox.w, hurtbox.h, this.vx, this.vy)
-      ) {
-        this.refillDash();
-      }
+    } else if (
+      this.onGround &&
+      this.dashesLeft < this.maxAirDashes() &&
+      (this.assistOptions.invincibility || !this.world.overlapsSpike(this.getHitboxBounds()))
+    ) {
+      this.refillDash();
     }
 
     if (this.varJumpTimer > 0) {
