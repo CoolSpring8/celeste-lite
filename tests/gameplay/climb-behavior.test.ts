@@ -29,6 +29,22 @@ describe("Climb behavior", () => {
     }
   });
 
+  test("grabbing preserves the horizontal subpixel unless the approach hits the wall", () => {
+    const world = buildWorld([{ kind: "solidTile", col: 15, row: 22 }]);
+    for (const collide of [false, true]) {
+      const player = createPlayer(world, 114, 180);
+      player.vx = 90;
+      // 1.500003 pixels rounds to two, leaving about -0.5 for the wallkick.
+      step(player, makeInput({ x: 1 }), collide ? 2 : 1);
+      expect(player.x).toBe(116);
+      step(player, makeInput({ grab: true }), 4);
+      expect(player.state).toBe("climb");
+      const kick = stepOnce(player, makeInput({ x: -1, jumpPressed: true })).snapshot;
+      expect(kick.vx).toBe(-130);
+      expect(kick.x).toBe(collide ? 114 : 113);
+    }
+  });
+
   test("climbing into ledge-top spikes stalls instead of climbhopping", () => {
     const specs: LevelEntitySpec[] = [];
     withFloor(specs, 20);

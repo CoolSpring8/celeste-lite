@@ -85,10 +85,6 @@ export abstract class Actor extends Entity {
     this.remY = 0;
   }
 
-  protected clearHorizontalRemainder(): void {
-    this.remX = 0;
-  }
-
   protected clearVerticalRemainder(): void {
     this.remY = 0;
   }

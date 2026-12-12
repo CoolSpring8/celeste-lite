@@ -887,7 +887,6 @@ export class Player extends Actor {
   private climbBegin(): void {
     this.autoJump = false;
     this.vx = 0;
-    this.clearHorizontalRemainder();
     this.vy = mulFloat(this.vy, this.cfg.climb.climbGrabYMult);
     this.wallSlideTimer = toFloat(this.cfg.gravity.wallSlideTime);
     this.climbNoMoveTimer = toFloat(this.cfg.climb.noMoveTime);
@@ -1013,7 +1012,6 @@ export class Player extends Actor {
     }
 
     this.vx = 0;
-    this.clearHorizontalRemainder();
     return "climb";
   }
 
