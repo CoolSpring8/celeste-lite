@@ -3,8 +3,6 @@ import { CollisionWorld } from "../entities/CollisionWorld";
 import type { Aabb } from "../entities/types";
 import { addFloat, roundToEvenInt, sign, subFloat } from "./math";
 
-export type MoveCollisionResult = "none" | "moved" | "break";
-
 export abstract class Actor extends Entity {
   protected readonly world: CollisionWorld;
 
@@ -23,16 +21,14 @@ export abstract class Actor extends Entity {
     return this.moveHExact(move);
   }
 
-  protected moveV(amount: number): boolean {
+  protected moveV(amount: number, handleCollision = true): boolean {
     this.remY = addFloat(this.remY, amount);
     const move = roundToEvenInt(this.remY);
     this.remY = subFloat(this.remY, move);
-    return this.moveVExact(move);
+    return this.moveVExact(move, handleCollision);
   }
 
-  protected moveHExact(move: number): boolean {
-    let collided = false;
-
+  protected moveHExact(move: number, handleCollision = true): boolean {
     while (move !== 0) {
       const step = sign(move);
       const nextX = this.x + step;
@@ -45,27 +41,16 @@ export abstract class Actor extends Entity {
         continue;
       }
 
-      collided = true;
+      // A correction in the callback replaces the rest of this axis move.
       this.remX = 0;
-      const result = this.onCollideH(step);
-      if (result === "moved") {
-        move -= step;
-        continue;
-      }
-      if (result === "break") {
-        break;
-      }
-
-      this.afterBlockedH(step);
-      break;
+      if (handleCollision) this.onCollideH(step);
+      return true;
     }
 
-    return collided;
+    return false;
   }
 
-  protected moveVExact(move: number): boolean {
-    let collided = false;
-
+  protected moveVExact(move: number, handleCollision = true): boolean {
     while (move !== 0) {
       const step = sign(move);
       const nextY = this.y + step;
@@ -87,22 +72,12 @@ export abstract class Actor extends Entity {
         continue;
       }
 
-      collided = true;
       this.remY = 0;
-      const result = this.onCollideV(step);
-      if (result === "moved") {
-        move -= step;
-        continue;
-      }
-      if (result === "break") {
-        break;
-      }
-
-      this.afterBlockedV(step);
-      break;
+      if (handleCollision) this.onCollideV(step);
+      return true;
     }
 
-    return collided;
+    return false;
   }
 
   protected clearMovementRemainders(): void {
@@ -118,18 +93,10 @@ export abstract class Actor extends Entity {
     this.remY = 0;
   }
 
-  protected onCollideH(_step: number): MoveCollisionResult {
-    return "none";
+  protected onCollideH(_step: number): void {
   }
 
-  protected onCollideV(_step: number): MoveCollisionResult {
-    return "none";
-  }
-
-  protected afterBlockedH(_step: number): void {
-  }
-
-  protected afterBlockedV(_step: number): void {
+  protected onCollideV(_step: number): void {
   }
 
   protected getCollisionBoundsAt(x: number, y: number): Aabb {

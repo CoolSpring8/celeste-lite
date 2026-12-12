@@ -18,7 +18,7 @@ import {
   subFloat,
   toFloat,
 } from "./math";
-import { Actor, type MoveCollisionResult } from "./Actor";
+import { Actor } from "./Actor";
 import {
   introDuration,
   isActivePlayerIntroSpec,
@@ -29,8 +29,6 @@ import {
 } from "./intro";
 import { StateMachine } from "./StateMachine";
 import { InputState, PlayerEffect, PlayerSnapshot, PlayerState, PlayerSweatState } from "./types";
-
-type DashHorizontalCollisionResult = "none" | "corrected" | "ducked";
 
 const EPSILON = 0.0001;
 const DASH_TRAIL_INTERVAL = 0.08;
@@ -1305,7 +1303,7 @@ export class Player extends Actor {
     const body = this.getHitboxBounds();
     if (!this.world.overlapsJumpThrough(body.x, body.y, body.w, body.h)) return;
 
-    this.moveV(mulFloat(this.cfg.jump.jumpThruAssistSpeed, dt));
+    this.moveV(mulFloat(this.cfg.jump.jumpThruAssistSpeed, dt), false);
   }
 
   private applyDashFloorSnap(): void {
@@ -1334,7 +1332,7 @@ export class Player extends Actor {
     );
     if (!wouldHitSolid && !wouldHitJumpThru) return;
 
-    this.moveVExact(dist);
+    this.moveVExact(dist, false);
   }
 
   private applyDashJumpThruNudge(): void {
@@ -1354,15 +1352,15 @@ export class Player extends Actor {
     // must be safe even when our current speed would make spikes harmless.
     const target = { ...body, y: platformTop - body.h };
     if (this.world.overlapsSpike(target) || this.bodyCollidesAt(this.x, platformTop)) return;
-    this.moveVExact(platformTop - this.getHitboxBottom());
+    this.moveVExact(platformTop - this.getHitboxBottom(), false);
   }
 
-  private tryDashHorizontalCollision(sign: number): DashHorizontalCollisionResult {
-    if (this.stateMachine.state !== "dash") return "none";
+  private tryDashHorizontalCollision(sign: number): boolean {
+    if (this.stateMachine.state !== "dash") return false;
 
     if (this.onGround && this.duckFreeAt(this.x + sign)) {
       this.setDucking(true);
-      return "ducked";
+      return true;
     }
 
     if (Math.abs(this.vy) <= EPSILON && Math.abs(this.vx) > EPSILON) {
@@ -1370,15 +1368,15 @@ export class Player extends Actor {
         for (const j of [1, -1]) {
           const yOffset = i * j;
           if (!this.bodyCollidesAt(this.x + sign, this.y + yOffset)) {
-            this.y += yOffset;
-            this.x += sign;
-            return "corrected";
+            this.moveVExact(yOffset, false);
+            this.moveHExact(sign, false);
+            return true;
           }
         }
       }
     }
 
-    return "none";
+    return false;
   }
 
   private tryDashDownwardCornerCorrection(): boolean {
@@ -1389,8 +1387,8 @@ export class Player extends Actor {
     if (this.vx <= 0) {
       for (let i = -1; i >= -this.cfg.movement.dashCornerCorrection; i--) {
         if (!this.onGroundAt(this.x + i, this.y)) {
-          this.x += i;
-          this.y += 1;
+          this.moveHExact(i, false);
+          this.moveVExact(1, false);
           return true;
         }
       }
@@ -1399,8 +1397,8 @@ export class Player extends Actor {
     if (this.vx >= 0) {
       for (let i = 1; i <= this.cfg.movement.dashCornerCorrection; i++) {
         if (!this.onGroundAt(this.x + i, this.y)) {
-          this.x += i;
-          this.y += 1;
+          this.moveHExact(i, false);
+          this.moveVExact(1, false);
           return true;
         }
       }
@@ -1927,42 +1925,24 @@ export class Player extends Actor {
     this.freezeRequestTimer = maxFloat(this.freezeRequestTimer, duration);
   }
 
-  protected onCollideH(step: number): MoveCollisionResult {
-    const dashCollision = this.tryDashHorizontalCollision(step);
-    if (dashCollision === "corrected") {
-      return "moved";
-    }
-    if (dashCollision === "ducked") {
-      return "break";
-    }
-
-    return "none";
-  }
-
-  protected onCollideV(step: number): MoveCollisionResult {
-    if (step < 0 && this.tryUpCornerCorrectionY()) {
-      return "moved";
-    }
-
-    if (step > 0 && this.tryDashDownwardCornerCorrection()) {
-      return "moved";
-    }
-
-    return "none";
-  }
-
-  protected afterBlockedH(_step: number): void {
+  protected onCollideH(step: number): void {
+    if (this.tryDashHorizontalCollision(step)) return;
     if (this.wallSpeedRetentionTimer <= 0) {
       this.wallSpeedRetained = this.vx;
       this.wallSpeedRetentionTimer = toFloat(this.cfg.movement.wallSpeedRetentionTime);
     }
 
     this.vx = 0;
-    this.clearHorizontalRemainder();
     this.dashAttackTimer = 0;
   }
 
-  protected afterBlockedV(step: number): void {
+  protected onCollideV(step: number): void {
+    if (step < 0 && this.tryUpCornerCorrectionY()) return;
+    if (step > 0 && this.tryDashDownwardCornerCorrection()) return;
+    this.afterBlockedV(step);
+  }
+
+  private afterBlockedV(step: number): void {
     if (step > 0 && this.isDownDiagonalDash() && this.vy > 0) {
       this.applyDashSlide(!this.dashStartedOnGround);
     }

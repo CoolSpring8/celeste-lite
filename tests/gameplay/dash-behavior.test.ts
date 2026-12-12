@@ -12,6 +12,21 @@ import {
 } from "../support/harness.ts";
 
 describe("Dash behavior", () => {
+  test("corner correction advances one pixel past the corner and ends that axis for the tick", () => {
+    const world = buildWorld([{ kind: "solidTile", col: 15, row: 15 }]);
+    const horizontal = createPlayer(world, 116, 124);
+    stepOnce(horizontal, makeInput({ x: 1, dashPressed: true }));
+    step(horizontal, makeInput({ x: 1 }), 4);
+    expect([horizontal.x, horizontal.y, horizontal.vx]).toEqual([117, 120, 240]);
+    stepOnce(horizontal, makeInput({ x: 1 }));
+    expect(horizontal.x).toBe(121);
+
+    const up = createPlayer(world, 120, 139);
+    stepOnce(up, makeInput({ y: -1, dashPressed: true }));
+    step(up, makeInput({ y: -1 }), 4);
+    expect([up.x, up.y, up.vy]).toEqual([116, 138, -240]);
+  });
+
   test("horizontal dashes up to six pixels into a jump-through snap feet to the top", () => {
     const specs: LevelEntitySpec[] = [];
     for (let col = 15; col < 21; col++) specs.push({ kind: "jumpThruTile", col, row: 15 });
