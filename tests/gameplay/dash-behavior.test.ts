@@ -254,4 +254,18 @@ describe("Dash behavior", () => {
     expect(stand.isCrouched).toBeFalse();
     expect(stand.bottom).toBe(floorY);
   });
+
+  test("dash floor snap checks the hurtbox at the surface before dropping onto it", () => {
+    for (const kind of ["solidTile", "jumpThruTile"] as const) {
+      for (const spiked of [false, true]) {
+        const specs: LevelEntitySpec[] = [{ kind, col: 13, row: 20 }];
+        if (spiked) specs.push({ kind: "spike", col: 13, row: 19, dir: "up" });
+        const world = buildWorld(specs);
+        const player = createPlayer(world, 108, 158);
+        const dash = stepOnce(player, makeInput({ x: 1, dashPressed: true }));
+        expect(dash.snapshot.bottom).toBe(spiked ? 158 : 160);
+        expect(world.collidesWithSpike(player.getHurtboxBounds(), player.vx, player.vy)).toBeNull();
+      }
+    }
+  });
 });

@@ -1332,28 +1332,18 @@ export class Player extends Actor {
     if (this.dashAttackTimer <= 0) return;
     if (Math.abs(this.dashDir.y) > EPSILON) return;
 
-    const h = this.getHitboxH();
-    const dist = this.cfg.dash.floorSnapDist;
-    if (dist <= 0) return;
-    const nextBounds = this.bodyBoundsFor(this.requireBodyHitbox(), this.x, this.y + dist);
-    const body = this.getHitboxBounds();
+    // Check the actual landing height, not the end of the probe inside the floor.
+    for (let drop = 1; drop < this.cfg.dash.floorSnapDist; drop++) {
+      if (!this.onGroundAt(this.x, this.y + drop)) continue;
+      if (!this.dashCorrectionHitsSpike(this.x, this.y + drop)) {
+        this.moveVExact(this.cfg.dash.floorSnapDist, false);
+      }
+      return;
+    }
+  }
 
-    const wouldHitSolid = this.world.collideSolidAt(
-      nextBounds.x,
-      nextBounds.y,
-      nextBounds.w,
-      nextBounds.h,
-    );
-    const wouldHitJumpThru = this.world.wouldLandOnJumpThruAt(
-      body.x,
-      body.y,
-      body.w,
-      h,
-      dist,
-    );
-    if (!wouldHitSolid && !wouldHitJumpThru) return;
-
-    this.moveVExact(dist, false);
+  private dashCorrectionHitsSpike(x: number, y: number): boolean {
+    return this.world.overlapsSpike(this.bodyBoundsFor(this.hurtbox, x, y));
   }
 
   private applyDashJumpThruNudge(): void {
@@ -1371,8 +1361,7 @@ export class Player extends Actor {
 
     // Player.y is the foot, not the top of the collider. The destination
     // must be safe even when our current speed would make spikes harmless.
-    const target = { ...body, y: platformTop - body.h };
-    if (this.world.overlapsSpike(target) || this.bodyCollidesAt(this.x, platformTop)) return;
+    if (this.dashCorrectionHitsSpike(this.x, platformTop) || this.bodyCollidesAt(this.x, platformTop)) return;
     this.moveVExact(platformTop - this.getHitboxBottom(), false);
   }
 
@@ -1389,9 +1378,7 @@ export class Player extends Actor {
         for (const j of [1, -1]) {
           const yOffset = i * j;
           if (!this.bodyCollidesAt(this.x + sign, this.y + yOffset)) {
-            if (yOffset < 0 && this.world.overlapsSpike(
-              this.bodyBoundsFor(this.requireBodyHitbox(), this.x + sign, this.y + yOffset),
-            )) continue;
+            if (this.dashCorrectionHitsSpike(this.x + sign, this.y + yOffset)) continue;
             this.moveVExact(yOffset, false);
             this.moveHExact(sign, false);
             return true;
@@ -1862,14 +1849,6 @@ export class Player extends Actor {
 
   private entityYForFoot(hitbox: Hitbox, footY: number): number {
     return footY - hitbox.bottom;
-  }
-
-  private getHitboxH(): number {
-    return this.requireBodyHitbox().height;
-  }
-
-  private getHurtboxH(): number {
-    return this.hurtbox.height;
   }
 
   private resetHairState(): void {

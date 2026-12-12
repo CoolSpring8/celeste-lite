@@ -178,30 +178,6 @@ export class EntityWorld implements SolidGrid, CollisionWorld {
     return this.jumpThruTiles.grid.collidesRectValues(x, y, w, h);
   }
 
-  wouldLandOnJumpThruAt(x: number, y: number, w: number, h: number, dist: number): boolean {
-    const beforeBottom = y + h;
-    const afterBottom = y + h + dist;
-    const left = Math.floor(x / WORLD.tile);
-    const right = Math.floor((x + w - 1) / WORLD.tile);
-    const fromRow = Math.floor(beforeBottom / WORLD.tile);
-    const toRow = Math.floor(afterBottom / WORLD.tile);
-
-    for (let row = fromRow; row <= toRow; row++) {
-      for (let col = left; col <= right; col++) {
-        if (this.tileAtCell(col, row) !== TILE_JUMP_THROUGH) {
-          continue;
-        }
-
-        const tileTop = row * WORLD.tile;
-        if (beforeBottom <= tileTop && afterBottom > tileTop) {
-          return true;
-        }
-      }
-    }
-
-    return false;
-  }
-
   findJumpThruTop(x: number, y: number, w: number, h: number, maxNudge: number): number | null {
     const left = Math.floor(x / WORLD.tile);
     const right = Math.floor((x + w - 1) / WORLD.tile);
