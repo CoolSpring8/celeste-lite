@@ -424,25 +424,17 @@ export class GameScene extends Phaser.Scene {
       return;
     }
 
-    if (this.freezeTimer > 0) {
-      this.setFreezeEffectsPaused(true);
-      this.advanceFreeze();
-      const snapshot = this.player.getSnapshot();
-      if (this.forceCameraUpdate) {
-        this.updateCamera(snapshot, presentationFrameDt);
-      }
-      this.playerView.render(snapshot);
-      this.renderLighting(snapshot);
-      this.updateHUD(snapshot, effects);
-      this.renderDebugOverlay(snapshot);
-      this.clearSpawnWipe();
-      this.renderIntroIris(snapshot);
-      return;
-    }
-
+    let frozenFrame = this.freezeTimer > 0;
     let steps = 0;
-
+    // A single render can span dash/refill startup, frozen ticks and control return.
     while (this.hasFixedStep() && steps < this.maxSteps) {
+      if (this.freezeTimer > 0) {
+        this.advanceFreezeStep();
+        steps++;
+        continue;
+      }
+
+      frozenFrame = false;
       this.advanceWorldFixedStep();
       this.player.update(this.fixedDt, this.gatherStepInput());
       this.enforceCurrentRoomTopLimit();
@@ -486,10 +478,8 @@ export class GameScene extends Phaser.Scene {
 
       const stepFreeze = maxFloat(freeze, refillFreeze);
       if (stepFreeze > 0) {
-        this.freezeTimer = maxFloat(this.freezeTimer, stepFreeze);
+        this.freezeTimer = stepFreeze;
         this.setFreezeEffectsPaused(true);
-        this.accumulator = 0;
-        break;
       }
     }
 
@@ -498,6 +488,9 @@ export class GameScene extends Phaser.Scene {
     }
 
     const snapshot = this.player.getSnapshot();
+    if (frozenFrame && this.forceCameraUpdate) {
+      this.updateCamera(snapshot, presentationFrameDt);
+    }
     this.playerView.render(snapshot);
     this.renderLighting(snapshot);
 
@@ -565,23 +558,12 @@ export class GameScene extends Phaser.Scene {
     this.world.update(this.fixedDt, this.simulationTime);
   }
 
-  private advanceFreeze(): void {
-    let steps = 0;
-
-    while (this.freezeTimer > 0 && this.hasFixedStep() && steps < this.maxSteps) {
-      this.sampleGameplayInput(false);
-      this.player.tickInputBuffers(this.fixedDt, this.currentGameplayBufferHeldState());
-      this.freezeTimer = stepTimer(this.freezeTimer, this.fixedDt);
-      this.finishSimulationStep();
-      steps++;
-    }
-
-    if (steps === this.maxSteps) {
-      this.accumulator = 0;
-    }
-
-    if (this.freezeTimer <= 0) {
-      this.freezeTimer = 0;
+  private advanceFreezeStep(): void {
+    this.sampleGameplayInput(false);
+    this.player.tickInputBuffers(this.fixedDt, this.currentGameplayBufferHeldState());
+    this.freezeTimer = stepTimer(this.freezeTimer, this.fixedDt);
+    this.finishSimulationStep();
+    if (this.freezeTimer === 0) {
       this.setFreezeEffectsPaused(false);
     }
   }

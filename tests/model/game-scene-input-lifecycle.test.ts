@@ -281,6 +281,41 @@ describe("GameScene frame pacing", () => {
       expect(total).toBe(Math.floor(elapsedMs * 60 / 1000));
     });
   }
+
+  for (const hz of [30, 60, 90, 120, 144]) {
+    test(`a dash spends exactly three frozen ticks at ${hz} Hz`, async () => {
+      const scene = await createSceneHarness();
+      const level = parseLevel();
+      Object.assign(scene, level);
+      scene.syncCurrentRoomToPoint(level.spawnX, level.spawnY);
+      scene.player = new Player(level.spawnX, level.spawnY, level.world);
+      scene.refills = [];
+      scene.displacement.addBurst = () => {};
+      scene.onKeyDown(keyDown("KeyK"));
+
+      // Tick 0 starts the dash, ticks 1–3 freeze, and tick 4 moves the player.
+      const frozenFrames = Math.ceil(4 * hz / 60);
+      runFrames(scene, frozenFrames, hz);
+      expect(scene.player.x).toBe(level.spawnX);
+      expect(scene.freezeTimer).toBe(0);
+      expect(scene.effectsPaused).toBeFalse();
+      expect(scene.simulationTime).toBe(SIMULATION_DT);
+      runFrames(scene, Math.ceil(5 * hz / 60) - frozenFrames, hz);
+      expect(scene.player.x).toBe(level.spawnX + (hz === 30 ? 8 : 4));
+    });
+  }
+
+  test("a catch-up frame samples buffered input once as freeze ends", async () => {
+    const scene = await createSceneHarness();
+    const { inputs } = installFixedStepGameplayStubs(scene);
+    scene.freezeTimer = SIMULATION_DT;
+    scene.onKeyDown(keyDown("KeyJ"));
+    runFrames(scene, 1, 20);
+    expect(inputs.map((input) => input.jumpPressed)).toEqual([true, false]);
+    expect(inputs[0].jumpPressBufferTime).toBeGreaterThan(0);
+    expect(inputs[0].jumpPressBufferTime).toBeLessThan(0.08);
+    expect(scene.accumulator).toBeCloseTo(0, 9);
+  });
 });
 
 describe("GameScene input history", () => {
