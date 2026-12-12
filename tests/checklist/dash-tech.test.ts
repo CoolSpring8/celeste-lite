@@ -480,6 +480,25 @@ describe("Checklist dash tech", () => {
     expect(wallbounce.snapshot.vy).toBeCloseTo(-160, 5);
   });
 
+  test("grab only takes priority over a wallbounce after updash motion ends", () => {
+    const specs: LevelEntitySpec[] = [];
+    for (let row = 10; row <= 23; row++) specs.push({ kind: "solidTile", col: 15, row });
+    const world = buildWorld(specs);
+    const jumpAfter = (ticks: number, grab: boolean) => {
+      const player = createPlayer(world, 116, 184);
+      stepOnce(player, makeInput({ y: -1, dashPressed: true }));
+      step(player, makeInput({ y: -1 }), ticks - 1);
+      const { vx, vy, stamina } = stepOnce(player, makeInput({ grab, jumpPressed: true })).snapshot;
+      return [vx, vy, stamina];
+    };
+
+    expect(jumpAfter(14, true)).toEqual([-170, -160, 110]);
+    expect(jumpAfter(15, true)).toEqual([0, -105, 82.5]);
+    expect(jumpAfter(15, false)).toEqual([-170, -160, 110]);
+    expect(jumpAfter(20, false)).toEqual([-170, -160, 110]);
+    expect(jumpAfter(21, false)).toEqual([-130, -105, 110]);
+  });
+
   test("spiked wallbounce needs speed away from the wall on the first frame inside the spikes", () => {
     const specs: LevelEntitySpec[] = [{ kind: "spike", col: 14, row: 12, dir: "left" }];
     for (let row = 7; row <= 20; row++) specs.push({ kind: "solidTile", col: 15, row });

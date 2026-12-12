@@ -1078,9 +1078,12 @@ export class Player extends Actor {
     const wall = this.wallJumpCheck(1) ? 1 : this.wallJumpCheck(-1) ? -1 : 0;
     if (!wall) return false;
 
-    if (this.facing === wall && this.input.grab && this.stamina > 0) {
+    // An updash prioritizes a wallbounce. Once only the attack timer
+    // remains, grab can turn the same jump into a climb jump.
+    const dashingUp = this.state === "dash" && this.dashDir.y < -0.9;
+    if (!dashingUp && this.facing === wall && this.input.grab && this.stamina > 0) {
       this.climbJump();
-    } else if (this.isUpDashAttackActive() || (this.state === "dash" && this.dashDir.y < -0.9)) {
+    } else if (dashingUp || this.isUpDashAttackActive()) {
       this.superWallJump(-wall);
     } else {
       this.wallJump(-wall);
