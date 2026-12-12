@@ -320,10 +320,11 @@ describe("GameScene frame pacing", () => {
 });
 
 describe("GameScene pause overlay", () => {
-  test("only recolors text when selection or available directions change", async () => {
+  async function createOverlayHarness() {
     const scene = await createSceneHarness();
     const { PauseOverlay } = await import("../../src/view/PauseOverlay.ts");
     const recolored: string[] = [];
+    const created: string[] = [];
     scene.add = {
       container: () => ({
         scene,
@@ -333,19 +334,46 @@ describe("GameScene pause overlay", () => {
         setVisible() { return this; },
       }),
       graphics: () => ({ clear() {}, fillStyle() {}, fillRect() {} }),
-      text: (_x: number, _y: number, text: string, style: { color: string }) => ({
-        style,
-        setText(value: string) { text = value; return this; },
-        setColor(color: string) { recolored.push(text); style.color = color; return this; },
-        setVisible() { return this; },
-        setOrigin() { return this; },
-        setPosition() { return this; },
-        setX() { return this; },
-        setY() { return this; },
-        setFontSize() { return this; },
-      }),
+      text(_x: number, _y: number, text: string, style: { color: string }) {
+        created.push(text);
+        return {
+          style,
+          setText(value: string) { text = value; return this; },
+          setColor(color: string) { recolored.push(text); style.color = color; return this; },
+          setVisible() { return this; },
+          setOrigin() { return this; },
+          setPosition() { return this; },
+          setFontSize() { return this; },
+        };
+      },
     };
     const overlay = new PauseOverlay(scene);
+    created.length = 0;
+    return { scene, overlay, created, recolored };
+  }
+
+  test("creates only visible row text and reuses it after scrolling", async () => {
+    const { scene, overlay, created } = await createOverlayHarness();
+    const root = scene.createPauseRootMenu();
+    overlay.render(root);
+    expect(created).toEqual(["Resume", "Retry", "Options"]);
+
+    const keyboard = scene.createKeyboardConfigMenu();
+    const last = keyboard.items.length - 1;
+    overlay.render(keyboard);
+    expect(created).not.toContain(keyboard.items[last].label);
+    keyboard.selectedIndex = last;
+    for (let i = 0; i < 20; i++) overlay.render(keyboard);
+    expect(created).toContain(keyboard.items[last].label);
+
+    created.length = 0;
+    overlay.render(root);
+    overlay.render(keyboard);
+    expect(created).toEqual([]);
+  });
+
+  test("only recolors text when selection or available directions change", async () => {
+    const { scene, overlay, recolored } = await createOverlayHarness();
     const root = scene.createPauseRootMenu();
     const options = scene.createOptionsMenu();
     const keyboard = scene.createKeyboardConfigMenu();

@@ -13,10 +13,10 @@ import { VIEWPORT } from "../constants";
 import { formatKeyBinding, type KeyBindingAction } from "../input/keybindings";
 
 interface PauseRowView {
-  label: Phaser.GameObjects.Text;
-  leftArrow: Phaser.GameObjects.Text;
-  value: Phaser.GameObjects.Text;
-  rightArrow: Phaser.GameObjects.Text;
+  label?: Phaser.GameObjects.Text;
+  leftArrow?: Phaser.GameObjects.Text;
+  value?: Phaser.GameObjects.Text;
+  rightArrow?: Phaser.GameObjects.Text;
 }
 
 const OVERLAY_DEPTH = 40;
@@ -105,125 +105,58 @@ export class PauseOverlay {
       .setOrigin(0.5, 0)
       .setPosition(centerX, top);
 
-    for (let i = 0; i < screen.items.length; i++) {
-      const row = this.ensureRow(i);
+    const right = layoutLeft + LAYOUT_WIDTH;
+    const rowCount = Math.max(screen.items.length, this.rows.length);
+    for (let i = 0; i < rowCount; i++) {
+      const row = this.rows[i] ??= {};
       const y = rowStartY + i * (rowHeight + ROW_GAP) - this.scrollOffset;
       const rowVisible = !scrollable ||
         (y >= rowStartY - rowHeight && y <= rowStartY + visibleRowsHeight);
-      const selected = i === screen.selectedIndex;
-
-      if (screen.kind === "action") {
-        const item = screen.items[i];
-        const labelColor = isPauseMenuItemDisabled(item) ? COLOR_DISABLED : selected ? COLOR_SELECTED : COLOR_TEXT;
-        row.label.setVisible(rowVisible).setText(item.label);
-        setTextColor(row.label, labelColor);
-        row.label.setY(y);
-        row.label
-          .setX(centerX)
-          .setOrigin(0.5, 0)
-          .setFontSize(12);
-        row.leftArrow.setVisible(false);
-        row.value.setVisible(false);
-        row.rightArrow.setVisible(false);
-        continue;
-      }
-
       const item = screen.items[i];
-      const disabled = (isPauseSubmenuItem(item) || isPauseCommandItem(item)) && isPauseMenuItemDisabled(item);
-      const color = disabled ? COLOR_DISABLED : selected ? COLOR_SELECTED : COLOR_TEXT;
-      row.label.setVisible(rowVisible).setText(item.label);
-      setTextColor(row.label, color);
-      row.label.setY(y);
-      if (!rowVisible) {
-        row.leftArrow.setVisible(false);
-        row.value.setVisible(false);
-        row.rightArrow.setVisible(false);
+      if (!item || !rowVisible) {
+        row.label?.setVisible(false);
+        row.leftArrow?.setVisible(false);
+        row.value?.setVisible(false);
+        row.rightArrow?.setVisible(false);
         continue;
       }
 
-      if (isPauseSubmenuItem(item)) {
-        row.label
-          .setX(layoutLeft)
-          .setOrigin(0, 0)
-          .setFontSize(11);
-        row.leftArrow.setVisible(false);
-        row.value
-          .setVisible(true)
-          .setText(">")
-          .setPosition(layoutLeft + LAYOUT_WIDTH - 14, y)
-          .setOrigin(0, 0)
-          .setFontSize(11);
-        setTextColor(row.value, color);
-        row.rightArrow.setVisible(false);
+      const option = screen.kind === "options" ? screen.items[i] : null;
+      const centered = !option || isPauseCommandItem(option);
+      const disabled = "disabled" in item && isPauseMenuItemDisabled(item);
+      const color = disabled ? COLOR_DISABLED : i === screen.selectedIndex ? COLOR_SELECTED : COLOR_TEXT;
+      this.showText(row, "label", item.label, color, centered ? 12 : 11)
+        .setPosition(centered ? centerX : layoutLeft, y)
+        .setOrigin(centered ? 0.5 : 0, 0);
+
+      if (option && isPauseChoiceOption(option)) {
+        this.showText(row, "leftArrow", "<", canMovePauseOption(option, -1) ? color : COLOR_DISABLED)
+          .setPosition(right - 62, y)
+          .setOrigin(1, 0);
+        this.showText(row, "value", currentPauseOptionLabel(option), color)
+          .setPosition(right - 38, y)
+          .setOrigin(0.5, 0);
+        this.showText(row, "rightArrow", ">", canMovePauseOption(option, 1) ? color : COLOR_DISABLED)
+          .setPosition(right - 14, y)
+          .setOrigin(0, 0);
         continue;
       }
 
-      if (isPauseKeyBindingItem(item)) {
-        const waiting = captureAction === item.action;
-        row.label
-          .setX(layoutLeft)
-          .setOrigin(0, 0)
-          .setFontSize(11);
-        row.leftArrow.setVisible(false);
-        row.value
-          .setVisible(true)
-          .setText(waiting ? "PRESS KEY" : formatKeyBinding(item.keys))
-          .setPosition(layoutLeft + LAYOUT_WIDTH - 48, y)
-          .setOrigin(0.5, 0)
-          .setFontSize(11);
-        setTextColor(row.value, waiting ? COLOR_SELECTED : color);
-        row.rightArrow.setVisible(false);
-        continue;
+      row.leftArrow?.setVisible(false);
+      row.rightArrow?.setVisible(false);
+      if (option && isPauseSubmenuItem(option)) {
+        this.showText(row, "value", ">", color)
+          .setPosition(right - 14, y)
+          .setOrigin(0, 0);
+      } else if (option && isPauseKeyBindingItem(option)) {
+        const waiting = captureAction === option.action;
+        const value = waiting ? "PRESS KEY" : formatKeyBinding(option.keys);
+        this.showText(row, "value", value, waiting ? COLOR_SELECTED : color)
+          .setPosition(right - 48, y)
+          .setOrigin(0.5, 0);
+      } else {
+        row.value?.setVisible(false);
       }
-
-      if (isPauseCommandItem(item)) {
-        row.label
-          .setX(centerX)
-          .setOrigin(0.5, 0)
-          .setFontSize(12);
-        row.leftArrow.setVisible(false);
-        row.value.setVisible(false);
-        row.rightArrow.setVisible(false);
-        continue;
-      }
-
-      if (!isPauseChoiceOption(item)) {
-        continue;
-      }
-
-      row.label
-        .setX(layoutLeft)
-        .setOrigin(0, 0)
-        .setFontSize(11);
-      row.leftArrow
-        .setVisible(true)
-        .setText("<")
-        .setPosition(layoutLeft + LAYOUT_WIDTH - 62, y)
-        .setOrigin(1, 0)
-        .setFontSize(11);
-      setTextColor(row.leftArrow, canMovePauseOption(item, -1) ? color : COLOR_DISABLED);
-      row.value
-        .setVisible(true)
-        .setText(currentPauseOptionLabel(item))
-        .setPosition(layoutLeft + LAYOUT_WIDTH - 38, y)
-        .setOrigin(0.5, 0)
-        .setFontSize(11);
-      setTextColor(row.value, color);
-      row.rightArrow
-        .setVisible(true)
-        .setText(">")
-        .setPosition(layoutLeft + LAYOUT_WIDTH - 14, y)
-        .setOrigin(0, 0)
-        .setFontSize(11);
-      setTextColor(row.rightArrow, canMovePauseOption(item, 1) ? color : COLOR_DISABLED);
-    }
-
-    for (let i = screen.items.length; i < this.rows.length; i++) {
-      const row = this.rows[i];
-      row.label.setVisible(false);
-      row.leftArrow.setVisible(false);
-      row.value.setVisible(false);
-      row.rightArrow.setVisible(false);
     }
 
     this.hint
@@ -247,29 +180,29 @@ export class PauseOverlay {
     this.backdrop.fillRect(0, 0, VIEWPORT.width, VIEWPORT.height);
   }
 
-  private ensureRow(index: number): PauseRowView {
-    const existing = this.rows[index];
-    if (existing) {
-      return existing;
+  private showText(
+    row: PauseRowView,
+    part: keyof PauseRowView,
+    value: string,
+    color: string,
+    fontSize = 11,
+  ): Phaser.GameObjects.Text {
+    const text = row[part];
+    if (text) {
+      text.setVisible(true).setText(value).setFontSize(fontSize);
+      setTextColor(text, color);
+      return text;
     }
 
-    const label = this.makeText();
-    const leftArrow = this.makeText();
-    const value = this.makeText();
-    const rightArrow = this.makeText();
-
-    const row = { label, leftArrow, value, rightArrow };
-    this.rows.push(row);
-    this.container.add([label, leftArrow, value, rightArrow]);
-    return row;
-  }
-
-  private makeText(): Phaser.GameObjects.Text {
-    return this.container.scene.add.text(0, 0, "", {
+    // Each new Text uploads a texture. Create only visible parts, already styled.
+    const created = this.container.scene.add.text(0, 0, value, {
       fontFamily: "monospace",
-      fontSize: "11px",
-      color: COLOR_TEXT,
+      fontSize,
+      color,
     });
+    row[part] = created;
+    this.container.add(created);
+    return created;
   }
 
   private hintText(screen: PauseMenuScreen): string {
