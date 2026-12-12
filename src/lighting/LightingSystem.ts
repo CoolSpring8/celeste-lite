@@ -43,6 +43,19 @@ interface VisibilityPoint {
   angle: number;
 }
 
+interface LightingFrame {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  lights: LightingSource[];
+}
+
+function sameLight(a: LightingSource, b: LightingSource): boolean {
+  return a.x === b.x && a.y === b.y && a.radius === b.radius &&
+    a.color === b.color && a.intensity === b.intensity;
+}
+
 export class LightingSystem {
   private readonly scene: Phaser.Scene;
   private readonly occluders: readonly OccluderSegment[];
@@ -53,6 +66,7 @@ export class LightingSystem {
   private readonly bodyMaskGraphics: Phaser.GameObjects.Graphics;
   private readonly lightMesh: Phaser.GameObjects.Mesh;
   private readonly lightTextureSize: number;
+  private lastFrame: LightingFrame | null = null;
 
   constructor(scene: Phaser.Scene, world: EntityWorld) {
     this.scene = scene;
@@ -91,9 +105,11 @@ export class LightingSystem {
       .setVisible(false);
     this.lightMesh.hideCCW = false;
     this.lightMesh.setOrtho(VIEWPORT.width, VIEWPORT.height);
+    scene.game.renderer.on(Phaser.Renderer.Events.RESTORE_WEBGL, this.invalidate);
   }
 
   destroy(): void {
+    this.scene.game.renderer.off(Phaser.Renderer.Events.RESTORE_WEBGL, this.invalidate);
     this.lightBuffer.destroy();
     this.bodyMaskGraphics.destroy();
     this.lightMesh.destroy();
@@ -101,9 +117,22 @@ export class LightingSystem {
     this.color.destroy();
   }
 
+  private readonly invalidate = (): void => {
+    this.lastFrame = null;
+  };
+
   render(camera: Phaser.Cameras.Scene2D.Camera, lights: ReadonlyArray<LightingSource>): void {
     const cameraX = camera.scrollX;
     const cameraY = camera.scrollY;
+    // The two output textures persist between draws. Static occluders make
+    // the exact camera and ordered light values the only inputs that can change.
+    const previous = this.lastFrame;
+    if (previous && previous.x === cameraX && previous.y === cameraY &&
+        previous.width === camera.width && previous.height === camera.height &&
+        previous.lights.length === lights.length &&
+        lights.every((light, i) => sameLight(light, previous.lights[i]))) {
+      return;
+    }
     const visibleBodyMasks = this.projectBodyMasks(cameraX, cameraY, camera.width, camera.height);
 
     this.color.clear();
@@ -156,6 +185,14 @@ export class LightingSystem {
       this.lightBuffer.setAlpha(1);
       this.darkness.erase([this.lightBuffer], 0, 0);
     }
+
+    this.lastFrame = {
+      x: cameraX,
+      y: cameraY,
+      width: camera.width,
+      height: camera.height,
+      lights: lights.map((light) => ({ ...light })),
+    };
   }
 
   private ensureLightTexture(): number {

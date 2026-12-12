@@ -1,4 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
+import { EventEmitter } from "node:events";
 import type Phaser from "phaser";
 import { VIEWPORT, WORLD } from "../../src/constants.ts";
 import { EntityWorld } from "../../src/entities/EntityWorld.ts";
@@ -206,7 +207,7 @@ function createMockScene(): {
       }),
     },
     game: {
-      renderer: { type: "WEBGL" },
+      renderer: Object.assign(new EventEmitter(), { type: "WEBGL" }),
     },
   } as unknown as Phaser.Scene;
 
@@ -241,6 +242,7 @@ async function loadLightingModule(): Promise<typeof import("../../src/lighting/L
       BlendModes: {
         ADD: "ADD",
       },
+      Renderer: { Events: { RESTORE_WEBGL: "restorewebgl" } },
       WEBGL: "WEBGL",
     },
   }));
@@ -249,6 +251,48 @@ async function loadLightingModule(): Promise<typeof import("../../src/lighting/L
 }
 
 describe("LightingSystem", () => {
+  test("reuses a composite only while the exact view and light values match", async () => {
+    const { LightingSystem } = await loadLightingModule();
+    const { scene, renderTextures, meshes } = createMockScene();
+    const lighting = new LightingSystem(scene, EntityWorld.fromSpecs(WORLD.cols, WORLD.rows, []));
+    const camera = createCamera();
+    const light = { x: 50, y: 50, radius: 24, color: 0xffffff, intensity: 0.8 };
+    const clears = () => renderTextures[0].operations.filter(({ op }) => op === "clear").length;
+
+    lighting.render(camera, [light]);
+    const meshOps = meshes[0].operations.length;
+    lighting.render(createCamera(), [{ ...light }]);
+    expect(clears()).toBe(1);
+    expect(meshes[0].operations.length).toBe(meshOps);
+
+    light.y += 0.01;
+    lighting.render(camera, [light]);
+    camera.scrollX += 0.01;
+    lighting.render(camera, [light]);
+    camera.width--;
+    lighting.render(camera, [light]);
+    light.color = 0xff0000;
+    lighting.render(camera, [light]);
+    light.intensity = 0.5;
+    lighting.render(camera, [light]);
+    light.radius++;
+    lighting.render(camera, [light]);
+    expect(clears()).toBe(7);
+
+    const other = { ...light, x: 100 };
+    lighting.render(camera, [light, other]);
+    lighting.render(camera, [other, light]);
+    lighting.render(camera, []);
+    lighting.render(camera, []);
+    expect(clears()).toBe(10);
+
+    scene.game.renderer.emit("restorewebgl");
+    lighting.render(camera, []);
+    expect(clears()).toBe(11);
+    lighting.destroy();
+    expect(scene.game.renderer.listenerCount("restorewebgl")).toBe(0);
+  });
+
   test("composites each visibility-mesh light through the per-light buffer and darkness erase", async () => {
     const { LightingSystem } = await loadLightingModule();
     const { scene, renderTextures, graphics, meshes } = createMockScene();
