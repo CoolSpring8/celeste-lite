@@ -3,6 +3,7 @@ import { COLORS, PLAYER_CONFIG, PLAYER_GEOMETRY, PlayerConfig, WORLD } from "../
 import { CollisionWorld } from "../entities/CollisionWorld";
 import { Hitbox } from "../entities/core/Hitbox";
 import type { Aabb } from "../entities/types";
+import type { RoomDirection } from "../level";
 import {
   addFloat,
   approach,
@@ -13,6 +14,7 @@ import {
   maxFloat,
   minFloat,
   mulFloat,
+  roundToEvenInt,
   sign,
   stepTimer,
   subFloat,
@@ -613,7 +615,27 @@ export class Player extends Actor {
     this.tickExistingInputBuffers(toFloat(dt), input);
   }
 
-  onTransition(): void {
+  onTransition(direction?: RoomDirection): void {
+    // The scene suspends player ticks during the scroll, so apply the
+    // BeforeUp/DownTransition rules here without aging dash attack.
+    if (direction === "up") {
+      this.vx = 0;
+      this.varJumpSpeed = this.vy = toFloat(this.cfg.jump.speed);
+      this.stateMachine.state = "normal";
+      this.autoJump = true;
+      this.autoJumpTimer = 0;
+      this.varJumpTimer = toFloat(this.cfg.jump.varTime);
+      this.dashCooldownTimer = toFloat(this.cfg.dash.cooldown);
+    } else if (direction === "down") {
+      this.stateMachine.state = "normal";
+      this.vy = Math.max(0, this.vy);
+      this.autoJump = false;
+      this.varJumpTimer = 0;
+    }
+
+    this.clearMovementRemainders();
+    this.vx = roundToEvenInt(this.vx);
+    this.vy = roundToEvenInt(this.vy);
     this.wallSlideTimer = toFloat(this.cfg.gravity.wallSlideTime);
     this.jumpGraceTimer = 0;
     this.forceMoveXTimer = 0;
@@ -622,7 +644,6 @@ export class Player extends Actor {
     const dashRefilled = this.dashesLeft < maxDashes;
     this.refillDash();
     this.stamina = toFloat(this.cfg.climb.max);
-    this.dashRefillCooldownTimer = 0;
 
     if (dashRefilled) {
       this.updateHairState(0);

@@ -1371,10 +1371,7 @@ export class GameScene extends Phaser.Scene {
       this.currentRoom = transition.to;
       this.roomTransition = null;
       this.setCheckpoint(this.currentRoom);
-      this.player.onTransition();
-      if (transition.direction === "up") {
-        this.player.bounce();
-      }
+      this.player.onTransition(transition.direction);
       this.cameras.main.setScroll(transition.toScrollX, transition.toScrollY);
       this.forceCameraSnapNextFrame = false;
     }

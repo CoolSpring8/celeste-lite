@@ -6,6 +6,7 @@ import { parseLevel } from "../../src/level.ts";
 import { isPauseKeyBindingItem, PauseMenuController } from "../../src/pause/menu.ts";
 import { UnpauseRecovery } from "../../src/pause/unpauseRecovery.ts";
 import { Player } from "../../src/player/Player.ts";
+import { buildWorld } from "../support/harness.ts";
 
 type GameSceneConstructor = typeof import("../../src/GameScene.ts").GameScene;
 
@@ -305,6 +306,41 @@ describe("GameScene input history", () => {
 });
 
 describe("GameScene input edge lifecycle", () => {
+  test("buffering a short wallkick through the scroll allows re-entry to the lower room", async () => {
+    const scene = await createSceneHarness();
+    const upper = { id: "upper", bounds: { x: 0, y: 0, w: 320, h: 120 }, checkpoint: { x: 40, y: 80 } };
+    const lower = { id: "lower", bounds: { x: 0, y: 120, w: 320, h: 120 }, checkpoint: { x: 64, y: 208 } };
+    scene.rooms = [upper, lower];
+    scene.currentRoom = lower;
+    scene.world = buildWorld([
+      { kind: "solidTile", col: 15, row: 14 },
+      { kind: "jumpThruTile", col: 14, row: 13 },
+    ]);
+    const player = new Player(115, 125, scene.world);
+    scene.player = player;
+    scene.cameras.main = { scrollX: 0, scrollY: 120, setScroll() {} };
+    scene.computeCameraTarget = () => ({ x: 0, y: 0 });
+    scene.syncRefillViews = () => {};
+    delete scene.updateRoomTransition; // use the actual transition, not the input harness stub
+    expect(scene.tryStartRoomTransition(player.getSnapshot())).toBeTrue();
+    scene.onKeyDown(keyDown("KeyJ"));
+    scene.sampleGameplayInput(false);
+    scene.updateRoomTransition(1);
+    expect(scene.currentRoom).toBe(upper);
+    expect(player.vy).toBe(-105);
+    player.update(SIMULATION_DT, scene.gatherStepInput());
+    expect(player.vx).toBe(-130);
+    scene.onKeyUp(keyUp("KeyJ"));
+    for (let tick = 0; tick < 20 && !scene.roomTransition; tick++) {
+      player.update(SIMULATION_DT, scene.gatherStepInput());
+      scene.tryStartRoomTransition(player.getSnapshot());
+    }
+    expect(scene.roomTransition?.direction).toBe("down");
+    scene.updateRoomTransition(1);
+    expect(scene.currentRoom).toBe(lower);
+    expect([scene.spawnX, scene.spawnY]).toEqual([64, 208]);
+  });
+
   test("gameplay ignores a complete press and release between fixed samples", async () => {
     const scene = await createSceneHarness();
 
