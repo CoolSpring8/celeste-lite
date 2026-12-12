@@ -158,4 +158,18 @@ describe("Level room mechanics", () => {
     expect(findAdjacentRoom(rooms, rooms[1]!, "down", 6.5 * WORLD.tile)).toBe(rooms[3]);
     expect(findAdjacentRoom(rooms, rooms[0]!, "left")).toBeNull();
   });
+
+  test("crossing a gap in a shared edge cannot trigger a transition or refill", () => {
+    const { rooms } = buildLevelFromBlueprints([
+      { id: "wide", bounds: { x: 0, y: 0, w: 80, h: 48 }, rows: ["S"] },
+      { id: "below", bounds: { x: 16, y: 48, w: 32, h: 48 }, rows: [] },
+      { id: "right", bounds: { x: 80, y: 0, w: 32, h: 24 }, rows: [] },
+    ]);
+    const [wide, below, right] = rooms;
+    expect(findAdjacentRoom(rooms, wide, "down", 15)).toBeNull();
+    expect(findAdjacentRoom(rooms, wide, "down", 16)).toBe(below);
+    expect(findAdjacentRoom(rooms, wide, "down", 48)).toBeNull();
+    expect(findAdjacentRoom(rooms, wide, "right", 23)).toBe(right);
+    expect(findAdjacentRoom(rooms, wide, "right", 24)).toBeNull();
+  });
 });

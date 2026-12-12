@@ -387,6 +387,7 @@ export function findAdjacentRoom(
         return candidate;
       }
     }
+    return null;
   }
 
   return sorted[0] ?? null;
