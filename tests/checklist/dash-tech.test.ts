@@ -5,7 +5,9 @@ import {
   buildWorld,
   createPlayer,
   createPlayerOnFloor,
+  DT,
   makeInput,
+  step,
   stepOnce,
   withFloor,
 } from "../support/harness.ts";
@@ -413,6 +415,42 @@ describe("Checklist dash tech", () => {
     expect(delayedUltra).toBeTruthy();
     expect(delayedUltra!.state).not.toBe("dash");
     expect(delayedUltra!.vx).toBeGreaterThan(330);
+  });
+
+  test("a dash cornerboost stores dash speed plus 40 and returns it after clearing the wall", () => {
+    const world = buildWorld([{ kind: "solidTile", col: 15, row: 15 }]);
+    const player = createPlayer(world, 110, 124);
+    stepOnce(player, makeInput({ x: 1, dashPressed: true }));
+    step(player, makeInput({ x: 1 }), 4);
+    expect(player.vx).toBe(240);
+    const launch = stepOnce(player, makeInput({ x: 1, grab: true, jumpPressed: true }));
+    expect(launch.snapshot.state).toBe("normal");
+    expect(launch.snapshot.stamina).toBe(82.5);
+    expect(launch.snapshot.vx).toBe(0); // still against the wall
+    expect(launch.snapshot.vy).toBe(-105);
+    step(player, makeInput({ x: 1, jump: true }), 2);
+    expect(player.x).toBeGreaterThan(116);
+    expect(player.vx).toBeCloseTo(280 - 400 * 0.65 * DT, 4);
+  });
+
+  test("a down-diagonal dash can be climbjumped into a delayed ultra", () => {
+    const specs: LevelEntitySpec[] = [];
+    withFloor(specs, 15, 15);
+    const player = createPlayer(buildWorld(specs), 111, 119);
+    stepOnce(player, makeInput({ x: 1, y: 1, dashPressed: true }));
+    step(player, makeInput({ x: 1, y: 1 }), 4);
+    const launch = stepOnce(player, makeInput({ x: 1, grab: true, jumpPressed: true }));
+    expect(launch.snapshot.stamina).toBe(82.5);
+    expect(launch.snapshot.vy).toBe(-105);
+    expect(player.dashDir.y).toBeGreaterThan(0);
+    const flight = step(player, makeInput({ x: 1 }), 20);
+    const landing = flight.findIndex(({ effects }) => effects.some((e) => e.type === "ultra"));
+    expect(landing).toBeGreaterThan(0);
+    // Feet touch one tick before the downward collision. Ground friction applies.
+    expect(flight[landing - 1].snapshot.onGround).toBeTrue();
+    const impactSpeed = flight[landing - 1].snapshot.vx - 400 * DT;
+    expect(flight[landing].snapshot.vx).toBeCloseTo(impactSpeed * 1.2, 4);
+    expect(flight[landing].snapshot.onGround).toBeTrue();
   });
 
   test("wallbounce gives super walljump values (170, -160)", () => {

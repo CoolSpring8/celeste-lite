@@ -820,35 +820,7 @@ export class Player extends Actor {
         return "normal";
       }
 
-      if (this.canUnDuck()) {
-        if (this.wallJumpCheck(1)) {
-          if (this.facing === 1 && input.grab && this.stamina > 0) {
-            this.climbJump();
-            return "normal";
-          }
-
-          if (this.isUpDashAttackActive()) {
-            this.superWallJump(-1);
-          } else {
-            this.wallJump(-1);
-          }
-          return "normal";
-        }
-
-        if (this.wallJumpCheck(-1)) {
-          if (this.facing === -1 && input.grab && this.stamina > 0) {
-            this.climbJump();
-            return "normal";
-          }
-
-          if (this.isUpDashAttackActive()) {
-            this.superWallJump(1);
-          } else {
-            this.wallJump(1);
-          }
-          return "normal";
-        }
-      }
+      this.tryWallJump();
     }
 
     return "normal";
@@ -1080,29 +1052,24 @@ export class Player extends Actor {
       }
     }
 
-    if (this.dashDir.x === 0 && this.dashDir.y < -0.9) {
-      if (this.hasJumpPress() && this.canUnDuck()) {
-        if (this.wallJumpCheck(1)) {
-          this.superWallJump(-1);
-          return "normal";
-        }
-        if (this.wallJumpCheck(-1)) {
-          this.superWallJump(1);
-          return "normal";
-        }
-      }
-    } else if (this.hasJumpPress() && this.canUnDuck()) {
-      if (this.wallJumpCheck(1)) {
-        this.wallJump(-1);
-        return "normal";
-      }
-      if (this.wallJumpCheck(-1)) {
-        this.wallJump(1);
-        return "normal";
-      }
-    }
+    return this.hasJumpPress() && this.tryWallJump() ? "normal" : "dash";
+  }
 
-    return "dash";
+  // Since 1.2.2.4, a dash can be cancelled with the same climb jump as in
+  // normal movement. Grounded supers/hypers still take priority in dashUpdate.
+  private tryWallJump(): boolean {
+    if (!this.canUnDuck()) return false;
+    const wall = this.wallJumpCheck(1) ? 1 : this.wallJumpCheck(-1) ? -1 : 0;
+    if (!wall) return false;
+
+    if (this.facing === wall && this.input.grab && this.stamina > 0) {
+      this.climbJump();
+    } else if (this.isUpDashAttackActive() || (this.state === "dash" && this.dashDir.y < -0.9)) {
+      this.superWallJump(-wall);
+    } else {
+      this.wallJump(-wall);
+    }
+    return true;
   }
 
   private tryStartGrab(input: InputState): boolean {
