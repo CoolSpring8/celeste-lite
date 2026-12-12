@@ -8,6 +8,7 @@ import { Hitbox } from "./entities/core/Hitbox";
 import { JumpThruTilesEntity, type RefillPickupEntity } from "./entities/runtime";
 import { CameraKillboxSpec, CameraLockMode, RefillType } from "./entities/types";
 import { TILE_JUMP_THROUGH, TILE_SOLID, tileAt } from "./grid";
+import { InputHistory } from "./input/InputHistory";
 import {
   DEFAULT_KEY_BINDINGS,
   KEY_BINDING_DEFINITIONS,
@@ -22,7 +23,7 @@ import {
   parseLevel,
   type RoomDirection,
 } from "./level";
-import { PlayerControls } from "./input/PlayerControls";
+import { PLAYER_BINDINGS, PlayerControls } from "./input/PlayerControls";
 import { loadGameOptions, saveGameOptions, type GameOptions } from "./options";
 import {
   currentPauseOptionValue,
@@ -40,6 +41,7 @@ import { clampRespawnSource, type PlayerIntroType } from "./player/intro";
 import { addFloat, approach, maxFloat, stepTimer, toFloat } from "./player/math";
 import { Player } from "./player/Player";
 import { InputState, PlayerEffect } from "./player/types";
+import { InputHistoryView } from "./view/InputHistoryView";
 import { PauseOverlay } from "./view/PauseOverlay";
 import { PlayerView } from "./view/PlayerView";
 import {
@@ -225,7 +227,8 @@ export class GameScene extends Phaser.Scene {
   private introIrisState: IntroIrisState | null = null;
   private forceCameraUpdate = false;
   private forceCameraSnapNextFrame = true;
-  private debugEnabled = false;
+  private debugInputs: { controls: PlayerControls; history: InputHistory } | null = null;
+  private inputHistoryView!: InputHistoryView;
 
   constructor() {
     super("GameScene");
@@ -296,13 +299,14 @@ export class GameScene extends Phaser.Scene {
     this.debugKey = kb.addKey(Phaser.Input.Keyboard.KeyCodes.BACKTICK);
     this.debugKey.on("down", this.onDebugToggleDown, this);
 
+    this.inputHistoryView = new InputHistoryView(this);
     this.hudText = this.add
       .text(8, 8, "", {
         fontFamily: "monospace",
         fontSize: "10px",
         color: "#8888bb",
         lineSpacing: -2,
-        wordWrap: { width: VIEWPORT.width - 16, useAdvancedWrap: true },
+        wordWrap: { width: VIEWPORT.width - 16 - InputHistoryView.width, useAdvancedWrap: true },
       })
       .setDepth(10)
       .setScrollFactor(0);
@@ -694,6 +698,8 @@ export class GameScene extends Phaser.Scene {
     this.playerSolidOcclusionMask?.destroy();
     this.playerSolidOcclusionMaskGfx?.destroy();
     this.debugGfx?.destroy();
+    this.inputHistoryView?.destroy();
+    this.debugInputs = null;
     this.spawnWipe?.destroy();
     this.introIris?.destroy();
     this.refillEmitter?.destroy();
@@ -715,20 +721,14 @@ export class GameScene extends Phaser.Scene {
       return EMPTY_INPUT;
     }
 
-    this.controls.setCheck("left", this.actionHeld("left"));
-    this.controls.setCheck("right", this.actionHeld("right"));
-    this.controls.setCheck("up", this.actionHeld("up"));
-    this.controls.setCheck("down", this.actionHeld("down"));
-    this.controls.setCheck("jump", this.actionHeld("jump"));
-    this.controls.setCheck("dash", this.actionHeld("dash"));
-    this.controls.setCheck("crouchDash", this.actionHeld("crouchDash"));
-    this.controls.setCheck("grab", this.actionHeld("grab"));
+    this.syncHeldControls(this.controls);
 
     for (const action of GAMEPLAY_BUTTON_ACTIONS) {
       this.queueSampledControlEdges(action, sample);
     }
 
     const input = this.controls.update(this.fixedDt);
+    this.recordDebugInput(input);
     if (input.jumpPressed) {
       input.jumpPressBufferTime = sample.pressBufferTimes.jump ?? PLAYER_CONFIG.input.jumpBufferTime;
     }
@@ -742,10 +742,28 @@ export class GameScene extends Phaser.Scene {
     return input;
   }
 
+  private syncHeldControls(controls: PlayerControls): void {
+    for (const action of PLAYER_BINDINGS) {
+      controls.setCheck(action, this.actionHeld(action));
+    }
+  }
+
+  private recordDebugInput(delivered?: InputState): void {
+    if (!this.debugInputs) return;
+    // Track direction changes through freezes without touching gameplay queues.
+    // During gameplay the player's own resolution of opposing keys takes precedence.
+    const { controls, history } = this.debugInputs;
+    this.syncHeldControls(controls);
+    const observed = controls.update(this.fixedDt);
+    history.record(delivered ?? observed);
+  }
+
   private onDebugToggleDown(event: KeyboardEvent): void {
     if (event.repeat) return;
     if (this.captureKeyBindingAction !== null) return;
-    this.debugEnabled = !this.debugEnabled;
+    this.debugInputs = this.debugInputs
+      ? null
+      : { controls: new PlayerControls(), history: new InputHistory(InputHistoryView.rowCount) };
   }
 
   private onKeyDown(event: KeyboardEvent): void {
@@ -778,6 +796,7 @@ export class GameScene extends Phaser.Scene {
     released: Set<GameplayButtonAction>;
     pressBufferTimes: Partial<Record<GameplayButtonAction, number>>;
   } {
+    if (!deliver) this.recordDebugInput();
     const pressed = new Set<GameplayButtonAction>();
     const released = new Set<GameplayButtonAction>();
     const pressBufferTimes: Partial<Record<GameplayButtonAction, number>> = {};
@@ -1872,7 +1891,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private renderDebugOverlay(snapshot: ReturnType<Player["getSnapshot"]>): void {
-    if (!this.debugEnabled) {
+    if (!this.debugInputs) {
       this.debugGfx.clear();
       this.debugGfx.setVisible(false);
       return;
@@ -1941,7 +1960,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   private updateHUD(snapshot: ReturnType<Player["getSnapshot"]>, effects: PlayerEffect[]): void {
-    if (!this.debugEnabled) {
+    this.inputHistoryView.render(this.debugInputs?.history.rows);
+    if (!this.debugInputs) {
       this.hudText.setVisible(false);
       this.hudText.setText("");
       return;
@@ -2317,6 +2337,7 @@ export class GameScene extends Phaser.Scene {
       }
 
       if (result.blockGameplay) {
+        this.recordDebugInput();
         this.resetGameplayInputSampling();
         this.consumeFixedStep();
         continue;

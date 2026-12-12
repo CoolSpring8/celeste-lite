@@ -50,9 +50,13 @@ Default keyboard controls:
 - `X`: dash / cancel
 - `Z`: grab
 - `Esc`: pause / cancel
-- Backtick: debug overlay
+- Backtick: toggle the debug overlay and live input history
 
 Keyboard bindings and assist options can be changed from the pause menu.
+
+The upper-right history shows the last 17 input combinations, newest first. An arrow shows direction. The badges use the same action labels across key bindings. `J` means jump, `X` dash, `G` grab, and `Z` crouch dash.
+
+Each number counts consecutive frames at 60 Hz, up to `9999+`. A number alone marks an idle stretch. Pausing freezes the list, and turning off the overlay clears it.
 
 ## Development
 
@@ -85,6 +89,7 @@ Reference and inspiration sources include:
 - The tiny player glyph is original and generated in code. It is inspired by the community sqrt(11) shorthand for Madeline, especially Blank_Fei / 空白飞呜's sqrt(11) mod pages on [GameBanana](https://gamebanana.com/mods/607960) and [Bilibili](https://www.bilibili.com/video/BV1TDGuzWEHn/). It carries over the idea, not the mod sprite or Celeste assets.
 - Noel Berry's post [Remaking Celeste's Lighting](https://noelberry.ca/posts/celeste_lighting/), which inspired the lighting experiment. This prototype uses a local mesh/visibility-polygon approach rather than reproducing the optimized cutout pipeline described there.
 - Solid tile presentation is loosely inspired by gym rooms in the [Strawberry Jam Collab](https://gamebanana.com/mods/424541). No Strawberry Jam assets are included.
+- [Celeste Input History](https://gamebanana.com/mods/34273) by [SpiritsUnite](https://github.com/SpiritsUnite/CelesteInputHistory) served only as a visual design reference for the input history overlay. No code or assets from the mod were used.
 
 Third-party reference files under [reference/](reference/) retain their own notices.
 

@@ -92,6 +92,8 @@ async function createSceneHarness(): Promise<InstanceType<GameSceneConstructor> 
     invincibility: false,
   };
   scene.controls = new PlayerControls();
+  scene.captureKeyBindingAction = null;
+  scene.debugInputs = null;
   scene.heldKeyCodes = new Set<string>();
   scene.pressedKeyCodes = new Set<string>();
   scene.releasedKeyCodes = new Set<string>();
@@ -231,6 +233,75 @@ function installFixedStepGameplayStubs(scene: Record<string, unknown>) {
     },
   };
 }
+
+describe("GameScene input history", () => {
+  test("backtick records actions at the simulation rate and clears history on disable", async () => {
+    const scene = await createSceneHarness();
+    const { inputs } = installFixedStepGameplayStubs(scene);
+    scene.gameOptions.keyboardBindings = { ...TEST_BINDINGS, jump: ["KeyJ", "Space"] };
+    runFrames(scene, 1);
+    expect(scene.debugInputs).toBeNull();
+
+    scene.onDebugToggleDown(keyDown("Backquote"));
+    const { history } = scene.debugInputs;
+    runFrames(scene, 1, 120);
+    expect(history.rows).toHaveLength(0);
+    runFrames(scene, 1, 120);
+    for (const code of ["ArrowLeft", "ArrowDown", "KeyJ", "KeyK", "KeyZ", "KeyL"]) {
+      scene.onKeyDown(keyDown(code));
+    }
+    runFrames(scene, 1, 30);
+    scene.onKeyDown(keyDown("Space"));
+    scene.onKeyUp(keyUp("KeyJ"));
+    runFrames(scene, 1);
+    expect(history.rows).toEqual([
+      { x: -1, y: 1, jump: true, dash: true, grab: true, crouchDash: true, frames: 3 },
+      { x: 0, y: 0, jump: false, dash: false, grab: false, crouchDash: false, frames: 1 },
+    ]);
+    expect(inputs.slice(-3).map((input) => input.jumpPressed)).toEqual([true, false, true]);
+
+    scene.onDebugToggleDown(keyDown("Backquote"));
+    expect(scene.debugInputs).toBeNull();
+    scene.onDebugToggleDown(keyDown("Backquote"));
+    expect(scene.debugInputs.history.rows).toHaveLength(0);
+  });
+
+  test("enabling history while holding opposing keys shows the player's resolved direction", async () => {
+    const scene = await createSceneHarness();
+    const { inputs } = installFixedStepGameplayStubs(scene);
+    scene.onKeyDown(keyDown("ArrowLeft"));
+    runFrames(scene, 1);
+    scene.onKeyDown(keyDown("ArrowRight"));
+    runFrames(scene, 1);
+    scene.onDebugToggleDown(keyDown("Backquote"));
+    runFrames(scene, 1);
+
+    expect(inputs[2].x).toBe(1);
+    expect(scene.debugInputs.history.rows[0].x).toBe(inputs[2].x);
+  });
+
+  test("pause stops counting, while recovery and freeze count once without consuming buffered inputs", async () => {
+    const scene = await createSceneHarness();
+    const { inputs } = installFixedStepGameplayStubs(scene);
+    scene.onDebugToggleDown(keyDown("Backquote"));
+    const { history } = scene.debugInputs;
+    runFrames(scene, 1);
+    scene.pauseMenu.isOpen = true;
+    scene.updatePauseInput = () => {};
+    runFrames(scene, 3);
+    expect(history.rows[0].frames).toBe(1);
+
+    scene.pauseMenu.isOpen = false;
+    scene.unpauseRecovery.start(scene.currentUnpauseRecoveryHeldState());
+    runFrames(scene, 6, 30);
+    expect(history.rows[0].frames).toBe(13);
+    scene.freezeTimer = scene.fixedDt;
+    scene.onKeyDown(keyDown("KeyK"));
+    runFrames(scene, 2);
+    expect(history.rows[0]).toMatchObject({ dash: true, frames: 2 });
+    expect(inputs.at(-1)?.dashPressed).toBeTrue();
+  });
+});
 
 describe("GameScene input edge lifecycle", () => {
   test("gameplay ignores a complete press and release between fixed samples", async () => {

@@ -16,7 +16,7 @@ export type PlayerBinding =
   | "jump"
   | "crouchDash";
 
-const PLAYER_BINDINGS: readonly PlayerBinding[] = [
+export const PLAYER_BINDINGS: readonly PlayerBinding[] = [
   "left",
   "right",
   "up",
