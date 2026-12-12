@@ -1,7 +1,7 @@
 import { PLAYER_GEOMETRY, WORLD } from "./constants";
 import { EntityWorld } from "./entities/EntityWorld";
 import { type Aabb, LevelEntitySpec, SpikeDirection } from "./entities/types";
-import { resolveGroundedSpawnPoint } from "./spawn";
+import { resolveGroundedSpawnPoint, type SpawnPoint } from "./spawn";
 
 export type RoomDirection = "left" | "right" | "up" | "down";
 
@@ -17,7 +17,8 @@ export interface LevelRoom {
   cols: number;
   rows: number;
   bounds: Aabb;
-  checkpoint: { x: number; y: number } | null;
+  checkpoint: SpawnPoint | null;
+  additionalCheckpoints?: readonly SpawnPoint[];
 }
 
 const ROOM_BLUEPRINTS: readonly LevelRoomBlueprint[] = [
@@ -193,7 +194,7 @@ export function buildLevelFromBlueprints(
   for (const blueprint of blueprints) {
     const metrics = roomMetrics(blueprint.bounds);
     const rows = normalizeRoomRows(blueprint.rows, metrics.cols, metrics.rows);
-    let checkpoint: { x: number; y: number } | null = null;
+    const checkpoints: SpawnPoint[] = [];
 
     for (let r = 0; r < metrics.rows; r++) {
       const line = rows[r];
@@ -213,10 +214,10 @@ export function buildLevelFromBlueprints(
         }
 
         if (ch === "S") {
-          checkpoint ??= {
+          checkpoints.push({
             x: col * WORLD.tile + spawnInsetX + PLAYER_GEOMETRY.hitboxW * 0.5,
             y: row * WORLD.tile + WORLD.tile,
-          };
+          });
           if (!hasExplicitInitialSpawn && startRoomId === null) {
             startRoomId = blueprint.id;
           }
@@ -256,7 +257,7 @@ export function buildLevelFromBlueprints(
     }
 
     if (blueprint.initialSpawn) {
-      if (checkpoint === null) {
+      if (checkpoints.length === 0) {
         throw new Error(`Room "${blueprint.id}" is marked as the initial spawn room but has no checkpoint`);
       }
       startRoomId = blueprint.id;
@@ -270,7 +271,8 @@ export function buildLevelFromBlueprints(
       cols: metrics.cols,
       rows: metrics.rows,
       bounds: { ...blueprint.bounds },
-      checkpoint,
+      checkpoint: checkpoints[0] ?? null,
+      additionalCheckpoints: checkpoints.slice(1),
     });
   }
 
@@ -284,6 +286,8 @@ export function buildLevelFromBlueprints(
     checkpoint: room.checkpoint === null
       ? null
       : resolveGroundedSpawnPoint(world, room.bounds, room.checkpoint),
+    additionalCheckpoints: room.additionalCheckpoints?.map((point) =>
+      resolveGroundedSpawnPoint(world, room.bounds, point)),
   }));
   const startRoom = resolvedRooms.find((room) => room.id === startRoomId);
   if (startRoom?.checkpoint === null || startRoom === undefined) {
@@ -296,6 +300,18 @@ export function buildLevelFromBlueprints(
     spawnX: startRoom.checkpoint.x,
     spawnY: startRoom.checkpoint.y,
   };
+}
+
+export function nearestCheckpoint(room: LevelRoom, entry: SpawnPoint): SpawnPoint | null {
+  // Level starts and ties use the first authored marker. Re-entry can
+  // select a different spawn, including after a drop from the room above.
+  let nearest = room.checkpoint;
+  if (nearest === null) return null;
+  const distanceSquared = (p: SpawnPoint) => (p.x - entry.x) ** 2 + (p.y - entry.y) ** 2;
+  for (const point of room.additionalCheckpoints ?? []) {
+    if (distanceSquared(point) < distanceSquared(nearest)) nearest = point;
+  }
+  return nearest;
 }
 
 export function findRoomAtPoint(

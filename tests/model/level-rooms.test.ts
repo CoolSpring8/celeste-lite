@@ -6,6 +6,7 @@ import {
   findRoomAtPoint,
   type LevelRoom,
   type LevelRoomBlueprint,
+  nearestCheckpoint,
 } from "../../src/level.ts";
 
 describe("Level room mechanics", () => {
@@ -57,6 +58,22 @@ describe("Level room mechanics", () => {
     });
     expect(level.spawnX).toBe(initialRoom?.checkpoint?.x);
     expect(level.spawnY).toBe(initialRoom?.checkpoint?.y);
+  });
+
+  test("entry uses both axes of the grounded markers and breaks ties in authored order", () => {
+    const { rooms, spawnX, spawnY } = buildLevelFromBlueprints([
+      {
+        id: "multiple",
+        bounds: { x: 0, y: 0, w: 40, h: 56 },
+        rows: ["S...S", ".....", "X...X", ".....", "S....", ".....", "X...."],
+      },
+    ]);
+    const room = rooms[0];
+    expect([spawnX, spawnY]).toEqual([4, 16]);
+    expect(nearestCheckpoint(room, { x: 20, y: 16 })).toEqual({ x: 4, y: 16 });
+    expect(nearestCheckpoint(room, { x: 35, y: 16 })).toEqual({ x: 36, y: 16 });
+    expect(nearestCheckpoint(room, { x: 8, y: 52 })).toEqual({ x: 4, y: 48 });
+    expect(room.checkpoint).toEqual({ x: 4, y: 16 });
   });
 
   test("snaps checkpoint spawns down to the nearest grounded slot inside the room", () => {

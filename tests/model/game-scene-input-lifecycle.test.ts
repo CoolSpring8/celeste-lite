@@ -2,11 +2,10 @@ import { describe, expect, mock, test } from "bun:test";
 import { SIMULATION_DT } from "../../src/constants.ts";
 import { DEFAULT_KEY_BINDINGS, normalizeKeyBindings } from "../../src/input/keybindings.ts";
 import { PlayerControls } from "../../src/input/PlayerControls.ts";
-import { parseLevel } from "../../src/level.ts";
+import { buildLevelFromBlueprints, parseLevel } from "../../src/level.ts";
 import { isPauseKeyBindingItem, PauseMenuController } from "../../src/pause/menu.ts";
 import { UnpauseRecovery } from "../../src/pause/unpauseRecovery.ts";
 import { Player } from "../../src/player/Player.ts";
-import { buildWorld } from "../support/harness.ts";
 
 type GameSceneConstructor = typeof import("../../src/GameScene.ts").GameScene;
 
@@ -306,16 +305,26 @@ describe("GameScene input history", () => {
 });
 
 describe("GameScene input edge lifecycle", () => {
-  test("buffering a short wallkick through the scroll allows re-entry to the lower room", async () => {
+  test("a buffered wallkick drops back into the lower room and switches the respawn to the nearer marker", async () => {
     const scene = await createSceneHarness();
-    const upper = { id: "upper", bounds: { x: 0, y: 0, w: 320, h: 120 }, checkpoint: { x: 40, y: 80 } };
-    const lower = { id: "lower", bounds: { x: 0, y: 120, w: 320, h: 120 }, checkpoint: { x: 64, y: 208 } };
-    scene.rooms = [upper, lower];
-    scene.currentRoom = lower;
-    scene.world = buildWorld([
-      { kind: "solidTile", col: 15, row: 14 },
-      { kind: "jumpThruTile", col: 14, row: 13 },
+    const level = buildLevelFromBlueprints([
+      {
+        id: "upper",
+        bounds: { x: 0, y: 0, w: 320, h: 120 },
+        rows: [...Array(12).fill(""), "..............S", "..............=", "...............X"],
+      },
+      {
+        id: "lower",
+        bounds: { x: 0, y: 120, w: 320, h: 120 },
+        initialSpawn: true,
+        rows: ["", "", "S........S", "X........X"],
+      },
     ]);
+    const [upper, lower] = level.rooms;
+    expect([level.spawnX, level.spawnY]).toEqual([4, 144]);
+    scene.rooms = level.rooms;
+    scene.currentRoom = lower;
+    scene.world = level.world;
     const player = new Player(115, 125, scene.world);
     scene.player = player;
     scene.cameras.main = { scrollX: 0, scrollY: 120, setScroll() {} };
@@ -327,6 +336,7 @@ describe("GameScene input edge lifecycle", () => {
     scene.sampleGameplayInput(false);
     scene.updateRoomTransition(1);
     expect(scene.currentRoom).toBe(upper);
+    expect([scene.spawnX, scene.spawnY]).toEqual([116, 104]);
     expect(player.vy).toBe(-105);
     player.update(SIMULATION_DT, scene.gatherStepInput());
     expect(player.vx).toBe(-130);
@@ -338,7 +348,11 @@ describe("GameScene input edge lifecycle", () => {
     expect(scene.roomTransition?.direction).toBe("down");
     scene.updateRoomTransition(1);
     expect(scene.currentRoom).toBe(lower);
-    expect([scene.spawnX, scene.spawnY]).toEqual([64, 208]);
+    expect([scene.spawnX, scene.spawnY]).toEqual([76, 144]);
+    scene.playerView.resetDeathRespawn = () => {};
+    scene.revivePlayerAtCheckpoint("none");
+    expect([player.x, player.y]).toEqual([76, 144]);
+    expect(player.onGround).toBeTrue();
   });
 
   test("gameplay ignores a complete press and release between fixed samples", async () => {

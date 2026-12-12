@@ -20,6 +20,7 @@ import {
   findAdjacentRoom,
   findRoomAtPoint,
   type LevelRoom,
+  nearestCheckpoint,
   parseLevel,
   type RoomDirection,
 } from "./level";
@@ -1378,12 +1379,13 @@ export class GameScene extends Phaser.Scene {
   }
 
   private setCheckpoint(room: LevelRoom): void {
-    if (room.checkpoint === null) {
+    const checkpoint = nearestCheckpoint(room, this.player);
+    if (checkpoint === null) {
       return;
     }
 
-    this.spawnX = room.checkpoint.x;
-    this.spawnY = room.checkpoint.y;
+    this.spawnX = checkpoint.x;
+    this.spawnY = checkpoint.y;
   }
 
   private syncCurrentRoomToPoint(x: number, y: number): void {
