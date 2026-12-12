@@ -1,7 +1,10 @@
 import { describe, expect, mock, test } from "bun:test";
 import { DEFAULT_KEY_BINDINGS, normalizeKeyBindings } from "../../src/input/keybindings.ts";
 import { PlayerControls } from "../../src/input/PlayerControls.ts";
+import { parseLevel } from "../../src/level.ts";
+import { PauseMenuController } from "../../src/pause/menu.ts";
 import { UnpauseRecovery } from "../../src/pause/unpauseRecovery.ts";
+import { Player } from "../../src/player/Player.ts";
 
 type GameSceneConstructor = typeof import("../../src/GameScene.ts").GameScene;
 
@@ -102,7 +105,7 @@ async function createSceneHarness(): Promise<InstanceType<GameSceneConstructor> 
   scene.confirmBufferTimer = 0;
   scene.accumulator = 0;
   scene.simulationTime = 0;
-  scene.fixedDt = 1 / 60;
+  scene.fixedDt = Math.fround(1 / 60);
   scene.maxSteps = 6;
   scene.game = { loop: { rawDelta: 16 } };
   scene.pauseMenu = { isOpen: false };
@@ -142,7 +145,6 @@ async function createSceneHarness(): Promise<InstanceType<GameSceneConstructor> 
   scene.renderSpawnWipe = () => {};
   scene.clearSpawnWipe = () => {};
   scene.updateRoomTransition = () => {};
-  scene.updateDeathRespawnSequence = () => {};
   scene.updateCamera = () => {};
   scene.renderPassiveFrame = () => {};
   return scene;
@@ -406,6 +408,7 @@ describe("GameScene input edge lifecycle", () => {
 
   test("pause stays blocked through death and wipe until respawn starts", async () => {
     const scene = await createSceneHarness();
+    scene.updateDeathRespawnSequence = () => {};
     let openedPause = false;
     scene.openPauseMenu = () => {
       openedPause = true;
@@ -496,5 +499,82 @@ describe("GameScene input edge lifecycle", () => {
     expect(sampledHeld?.jump).toBeTrue();
     expect((scene.actionHeld as (action: string) => boolean)("jump")).toBeTrue();
     expect((scene.actionPressed as (action: string) => boolean)("jump")).toBeFalse();
+  });
+});
+
+describe("GameScene respawn timing", () => {
+  async function startRespawn() {
+    const scene = await createSceneHarness();
+    const level = parseLevel();
+    Object.assign(scene, level);
+    scene.player = new Player(level.spawnX, level.spawnY, level.world);
+    scene.refills = [];
+    scene.gameOptions.screenShakeEffects = false;
+    scene.playerView.startDeath = () => {};
+    scene.playerView.resetDeathRespawn = () => {};
+    scene.beginNormalRespawn();
+    return scene;
+  }
+
+  for (const hz of [30, 60, 90, 120, 144]) {
+    test(`normal respawn consumes exactly one second at ${hz} Hz`, async () => {
+      const scene = await startRespawn();
+      const revealFrame = Math.ceil(hz * 0.4);
+      runFrames(scene, revealFrame, hz);
+      expect(scene.player.state).toBe("intro_respawn");
+      expect(scene.accumulator).toBeCloseTo(revealFrame / hz - 0.4, 6);
+
+      runFrames(scene, hz - revealFrame, hz);
+      expect(scene.deathRespawnSequence).toBeNull();
+      expect(scene.player.state).toBe("normal");
+      expect(scene.accumulator).toBeCloseTo(0, 6);
+      expect(scene.simulationTime).toBe(0);
+      runFrames(scene, 1);
+      expect(scene.simulationTime).toBe(scene.fixedDt);
+    });
+  }
+
+  test("a catch-up frame spends only the time left after the wipe on gameplay", async () => {
+    const scene = await startRespawn();
+    runFrames(scene, 59);
+    runFrames(scene, 1, 30);
+    expect(scene.deathRespawnSequence).toBeNull();
+    expect(scene.simulationTime).toBe(scene.fixedDt);
+  });
+
+  test("shortening the wipe does not advance the player intro twice on the final tick", async () => {
+    const scene = await startRespawn();
+    scene.requestDeathRespawnSkip();
+    runFrames(scene, 30);
+    expect(scene.deathRespawnSequence).toBeNull();
+    expect(scene.player.getSnapshot().intro?.progress).toBeCloseTo(0.5, 5);
+    runFrames(scene, 18);
+    expect(scene.player.state).toBe("normal");
+    expect(scene.simulationTime).toBe(0);
+  });
+
+  test("unpause during the reveal spends the control-return tick only once", async () => {
+    const scene = await startRespawn();
+    runFrames(scene, 25);
+    const before = scene.deathRespawnSequence!.elapsed;
+    scene.unpauseRecovery.start(scene.currentUnpauseRecoveryHeldState());
+    runFrames(scene, 10);
+    expect(scene.deathRespawnSequence!.elapsed).toBe(before);
+    runFrames(scene, 2);
+    expect(scene.deathRespawnSequence!.elapsed).toBeCloseTo(before + 2 * scene.fixedDt, 6);
+  });
+
+  test("a 30 Hz frame can resume the reveal on tick 10 and repause on tick 11", async () => {
+    const scene = await startRespawn();
+    scene.pauseMenu = new PauseMenuController();
+    scene.cameras.main.resetFX = () => {};
+    runFrames(scene, 25);
+    const before = scene.deathRespawnSequence!.elapsed;
+    scene.unpauseRecovery.start(scene.currentUnpauseRecoveryHeldState());
+    runFrames(scene, 3, 30);
+    scene.onKeyDown(keyDown("KeyP"));
+    runFrames(scene, 3, 30);
+    expect(scene.pauseMenu.isOpen).toBeTrue();
+    expect(scene.deathRespawnSequence!.elapsed).toBeCloseTo(before + scene.fixedDt, 6);
   });
 });

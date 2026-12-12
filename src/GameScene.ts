@@ -37,7 +37,7 @@ import {
 } from "./pause/menu";
 import { UnpauseRecovery } from "./pause/unpauseRecovery";
 import { clampRespawnSource, type PlayerIntroType } from "./player/intro";
-import { addFloat, approach, maxFloat, stepTimer, subFloat, toFloat } from "./player/math";
+import { addFloat, approach, maxFloat, stepTimer, toFloat } from "./player/math";
 import { Player } from "./player/Player";
 import { InputState, PlayerEffect } from "./player/types";
 import { PauseOverlay } from "./view/PauseOverlay";
@@ -120,6 +120,7 @@ const JUMP_THRU_BODY_HEIGHT = Math.max(1, Math.round(WORLD.tile * 0.1875));
 const REFILL_GLOW_SIZE = Math.max(7, Math.round(WORLD.tile * 0.875));
 const REFILL_BODY_SIZE = Math.max(4, Math.round(WORLD.tile * 0.5));
 const REFILL_CONSUME_FREEZE_TIME = 0.05;
+const FIXED_STEP_SECONDS = 1 / 60;
 const MAX_FRAME_DELTA = 0.1;
 const CONFIRM_SKIP_BUFFER_FRAMES = 2;
 const DEATH_SHAKE_DURATION_MS = 120;
@@ -202,7 +203,7 @@ export class GameScene extends Phaser.Scene {
 
   private accumulator = 0;
   private simulationTime = 0;
-  private readonly fixedDt = toFloat(1 / 60);
+  private readonly fixedDt = toFloat(FIXED_STEP_SECONDS);
   private readonly maxSteps = 6;
   private freezeTimer = 0;
   private effectsPaused = false;
@@ -319,11 +320,11 @@ export class GameScene extends Phaser.Scene {
   }
 
   update(_time: number, delta: number): void {
-    const presentationFrameDt = this.clampedDeltaSeconds(delta);
+    const presentationFrameDt = toFloat(this.clampedDeltaSeconds(delta));
     const simulationFrameDt = this.clampedRawDeltaSeconds(delta);
     this.displacement.update(presentationFrameDt);
     this.gameplayEdgesConsumed = false;
-    this.stepConfirmBuffer(simulationFrameDt);
+    this.stepConfirmBuffer(toFloat(simulationFrameDt));
 
     if (!this.pauseMenu.isOpen && !this.unpauseRecovery.active && this.actionPressed("pause")) {
       if (this.canOpenPauseMenu()) {
@@ -363,20 +364,18 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
-    let accumulatorPrimed = false;
-    if (this.unpauseRecovery.active) {
-      accumulatorPrimed = true;
-      if (this.advanceUnpauseRecovery(simulationFrameDt)) {
-        this.renderPassiveFrame();
-        this.clearTransientKeyEdges();
-        return;
-      }
+    // Recovery, respawn and gameplay can share a frame. Add its time only once.
+    this.accumulator += simulationFrameDt;
+    if (this.unpauseRecovery.active && this.advanceUnpauseRecovery()) {
+      this.renderPassiveFrame();
+      this.clearTransientKeyEdges();
+      return;
     }
 
     const effects: PlayerEffect[] = [];
 
     if (this.roomTransition) {
-      this.advanceRoomTransition(simulationFrameDt);
+      this.advanceRoomTransition();
       let snapshot = this.player.getSnapshot();
       this.playerView.render(snapshot);
       this.renderLighting(snapshot);
@@ -388,7 +387,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     if (this.deathRespawnSequence !== null) {
-      this.advanceDeathRespawn(simulationFrameDt, effects);
+      this.advanceDeathRespawn(effects);
       if (this.deathRespawnSequence !== null) {
         const snapshot = this.player.getSnapshot();
         if (this.forceCameraUpdate || this.deathRespawnSequence.revealStarted) {
@@ -406,7 +405,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     if (this.player.timePaused) {
-      this.advancePlayerOnly(simulationFrameDt, effects);
+      this.advancePlayerOnly(effects);
       const snapshot = this.player.getSnapshot();
       this.updateCamera(snapshot, presentationFrameDt);
       this.playerView.render(snapshot);
@@ -420,7 +419,7 @@ export class GameScene extends Phaser.Scene {
 
     if (this.freezeTimer > 0) {
       this.setFreezeEffectsPaused(true);
-      this.advanceFreeze(simulationFrameDt);
+      this.advanceFreeze();
       const snapshot = this.player.getSnapshot();
       if (this.forceCameraUpdate) {
         this.updateCamera(snapshot, presentationFrameDt);
@@ -434,12 +433,9 @@ export class GameScene extends Phaser.Scene {
       return;
     }
 
-    if (!accumulatorPrimed) {
-      this.accumulator = addFloat(this.accumulator, simulationFrameDt);
-    }
     let steps = 0;
 
-    while (this.accumulator >= this.fixedDt && steps < this.maxSteps) {
+    while (this.hasFixedStep() && steps < this.maxSteps) {
       this.advanceWorldFixedStep();
       this.player.update(this.fixedDt, this.gatherStepInput());
       this.enforceCurrentRoomTopLimit();
@@ -478,7 +474,7 @@ export class GameScene extends Phaser.Scene {
       snapshot = this.player.getSnapshot();
 
       this.updateCamera(snapshot, this.fixedDt);
-      this.accumulator = subFloat(this.accumulator, this.fixedDt);
+      this.finishSimulationStep();
       steps++;
 
       const stepFreeze = maxFloat(freeze, refillFreeze);
@@ -508,7 +504,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private clampedDeltaSeconds(deltaMs: number): number {
-    return toFloat(Math.min(Math.max(deltaMs, 0) / 1000, MAX_FRAME_DELTA));
+    return Math.min(Math.max(deltaMs, 0) / 1000, MAX_FRAME_DELTA);
   }
 
   private clampedRawDeltaSeconds(fallbackDeltaMs: number): number {
@@ -517,6 +513,23 @@ export class GameScene extends Phaser.Scene {
       ? rawDelta
       : fallbackDeltaMs;
     return this.clampedDeltaSeconds(deltaMs);
+  }
+
+  // Keep the frame clock in double precision. Only simulation updates use the float32 timestep.
+  private hasFixedStep(): boolean {
+    return this.accumulator + Number.EPSILON >= FIXED_STEP_SECONDS;
+  }
+
+  private consumeFixedStep(): void {
+    this.accumulator = Math.max(0, this.accumulator - FIXED_STEP_SECONDS);
+  }
+
+  private finishSimulationStep(): void {
+    this.consumeFixedStep();
+    // A catch-up frame can contain both the control-return tick and the repause tick.
+    if (this.unpauseRecovery.active && this.hasFixedStep() && this.advanceUnpauseRecovery()) {
+      this.clearTransientKeyEdges();
+    }
   }
 
   private stepConfirmBuffer(dt: number): void {
@@ -532,15 +545,14 @@ export class GameScene extends Phaser.Scene {
     this.world.update(this.fixedDt, this.simulationTime);
   }
 
-  private advanceFreeze(frameDt: number): void {
-    this.accumulator = addFloat(this.accumulator, frameDt);
+  private advanceFreeze(): void {
     let steps = 0;
 
-    while (this.freezeTimer > 0 && this.accumulator >= this.fixedDt && steps < this.maxSteps) {
+    while (this.freezeTimer > 0 && this.hasFixedStep() && steps < this.maxSteps) {
       this.sampleGameplayInput(false);
       this.player.tickInputBuffers(this.fixedDt, this.currentGameplayBufferHeldState());
       this.freezeTimer = stepTimer(this.freezeTimer, this.fixedDt);
-      this.accumulator = subFloat(this.accumulator, this.fixedDt);
+      this.finishSimulationStep();
       steps++;
     }
 
@@ -554,16 +566,15 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  private advanceRoomTransition(frameDt: number): void {
-    this.accumulator = addFloat(this.accumulator, frameDt);
+  private advanceRoomTransition(): void {
     let steps = 0;
 
-    while (this.roomTransition !== null && this.accumulator >= this.fixedDt && steps < this.maxSteps) {
+    while (this.roomTransition !== null && this.hasFixedStep() && steps < this.maxSteps) {
       this.sampleGameplayInput(false);
       this.player.tickInputBuffers(this.fixedDt, this.currentGameplayBufferHeldState());
       this.advanceWorldFixedStep();
       this.updateRoomTransition(this.fixedDt);
-      this.accumulator = subFloat(this.accumulator, this.fixedDt);
+      this.finishSimulationStep();
       steps++;
     }
 
@@ -572,11 +583,10 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  private advanceDeathRespawn(frameDt: number, effects: PlayerEffect[]): void {
-    this.accumulator = addFloat(this.accumulator, frameDt);
+  private advanceDeathRespawn(effects: PlayerEffect[]): void {
     let steps = 0;
 
-    while (this.deathRespawnSequence !== null && this.accumulator >= this.fixedDt && steps < this.maxSteps) {
+    while (this.deathRespawnSequence !== null && this.hasFixedStep() && steps < this.maxSteps) {
       this.sampleGameplayInput(false);
       this.player.tickInputBuffers(this.fixedDt, this.currentGameplayBufferHeldState());
       this.playerView.advanceDeathRespawn(this.fixedDt);
@@ -584,7 +594,7 @@ export class GameScene extends Phaser.Scene {
       if (this.deathRespawnSequence !== null && this.deathRespawnSequence.respawnStarted) {
         this.advancePlayerOnlyFixedStep(effects, false);
       }
-      this.accumulator = subFloat(this.accumulator, this.fixedDt);
+      this.finishSimulationStep();
       steps++;
     }
 
@@ -1002,7 +1012,6 @@ export class GameScene extends Phaser.Scene {
     this.resetGameplayInputSampling();
     this.playerView.resetDeathRespawn();
     this.roomTransition = null;
-    this.accumulator = 0;
     this.freezeTimer = 0;
     this.setFreezeEffectsPaused(false);
     this.syncCurrentRoomToPoint(this.spawnX, this.spawnY);
@@ -1165,14 +1174,13 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  private advancePlayerOnly(frameDt: number, effects: PlayerEffect[]): void {
+  private advancePlayerOnly(effects: PlayerEffect[]): void {
     this.controls.clearTransientState();
-    this.accumulator = addFloat(this.accumulator, frameDt);
     let steps = 0;
 
-    while (this.accumulator >= this.fixedDt && steps < this.maxSteps) {
+    while (this.hasFixedStep() && steps < this.maxSteps) {
       this.advancePlayerOnlyFixedStep(effects);
-      this.accumulator = subFloat(this.accumulator, this.fixedDt);
+      this.finishSimulationStep();
       steps++;
 
       if (!this.player.timePaused && this.deathRespawnSequence === null) {
@@ -2290,10 +2298,8 @@ export class GameScene extends Phaser.Scene {
     this.renderIntroIris(snapshot);
   }
 
-  private advanceUnpauseRecovery(frameDt: number): boolean {
-    this.accumulator = addFloat(this.accumulator, frameDt);
-
-    while (this.unpauseRecovery.active && this.accumulator >= this.fixedDt) {
+  private advanceUnpauseRecovery(): boolean {
+    while (this.unpauseRecovery.active && this.hasFixedStep()) {
       const result = this.unpauseRecovery.step(this.currentUnpauseRecoveryHeldState());
 
       if (result.openPause) {
@@ -2310,7 +2316,7 @@ export class GameScene extends Phaser.Scene {
 
       if (result.blockGameplay) {
         this.resetGameplayInputSampling();
-        this.accumulator = subFloat(this.accumulator, this.fixedDt);
+        this.consumeFixedStep();
         continue;
       }
 
