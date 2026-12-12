@@ -912,10 +912,6 @@ export class Player extends Actor {
     const input = this.input;
     this.climbNoMoveTimer = subFloat(this.climbNoMoveTimer, dt);
 
-    if (this.wallDir !== 0) {
-      this.facing = this.wallDir as 1 | -1;
-    }
-
     if (this.onGround) {
       this.stamina = toFloat(this.cfg.climb.max);
     }

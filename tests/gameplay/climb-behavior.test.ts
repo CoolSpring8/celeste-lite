@@ -12,6 +12,23 @@ import {
 } from "../support/harness.ts";
 
 describe("Climb behavior", () => {
+  test("a grab in a one-tile shaft keeps the chosen wall for the next climb jump", () => {
+    const world = buildWorld([
+      { kind: "solidTile", col: 13, row: 21 },
+      { kind: "solidTile", col: 15, row: 21 },
+    ]);
+    for (const x of [-1, 1] as const) {
+      const player = createPlayer(world, 116, 175);
+      stepOnce(player, makeInput({ x, grab: true }));
+      const hold = stepOnce(player, makeInput({ grab: true })).snapshot;
+      expect(hold.state).toBe("climb");
+      expect(hold.facing).toBe(x);
+      const jump = stepOnce(player, makeInput({ x, grab: true, jumpPressed: true }));
+      expect(jump.snapshot.stamina).toBe(82.5);
+      expect(jump.effects.find((effect) => effect.type === "wall_jump")?.wallDir).toBe(x);
+    }
+  });
+
   test("climbing into ledge-top spikes stalls instead of climbhopping", () => {
     const specs: LevelEntitySpec[] = [];
     withFloor(specs, 20);
