@@ -319,6 +319,59 @@ describe("GameScene frame pacing", () => {
   });
 });
 
+describe("GameScene pause overlay", () => {
+  test("only recolors text when selection or available directions change", async () => {
+    const scene = await createSceneHarness();
+    const { PauseOverlay } = await import("../../src/view/PauseOverlay.ts");
+    const recolored: string[] = [];
+    scene.add = {
+      container: () => ({
+        scene,
+        add() {},
+        setDepth() { return this; },
+        setScrollFactor() { return this; },
+        setVisible() { return this; },
+      }),
+      graphics: () => ({ clear() {}, fillStyle() {}, fillRect() {} }),
+      text: (_x: number, _y: number, text: string, style: { color: string }) => ({
+        style,
+        setText(value: string) { text = value; return this; },
+        setColor(color: string) { recolored.push(text); style.color = color; return this; },
+        setVisible() { return this; },
+        setOrigin() { return this; },
+        setPosition() { return this; },
+        setX() { return this; },
+        setY() { return this; },
+        setFontSize() { return this; },
+      }),
+    };
+    const overlay = new PauseOverlay(scene);
+    const root = scene.createPauseRootMenu();
+    const options = scene.createOptionsMenu();
+    const keyboard = scene.createKeyboardConfigMenu();
+    for (const menu of [root, options, keyboard]) {
+      overlay.render(menu);
+      recolored.length = 0;
+      overlay.render(menu);
+      expect(recolored).toEqual([]);
+    }
+
+    overlay.render(root);
+    recolored.length = 0;
+    root.selectedIndex = 2;
+    overlay.render(root);
+    expect(recolored).toEqual(["Resume", "Options"]);
+
+    overlay.render(options);
+    recolored.length = 0;
+    const controller = new PauseMenuController();
+    controller.open(options);
+    controller.moveHorizontal(-1);
+    overlay.render(options);
+    expect(recolored).toEqual(["<", ">"]);
+  });
+});
+
 describe("GameScene debug overlay", () => {
   test("draws only nearby grid cells, including outlines touching the view edges", async () => {
     const scene = await createSceneHarness();

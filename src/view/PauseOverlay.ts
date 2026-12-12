@@ -33,6 +33,13 @@ const COLOR_TEXT = "#aeb3d8";
 const COLOR_MUTED = "#7c83b7";
 const COLOR_DISABLED = "#4d526f";
 
+function setTextColor(text: Phaser.GameObjects.Text, color: string): void {
+  // Phaser rebuilds and uploads the text texture on every setColor call.
+  if (text.style.color !== color) {
+    text.setColor(color);
+  }
+}
+
 export class PauseOverlay {
   private readonly container: Phaser.GameObjects.Container;
   private readonly backdrop: Phaser.GameObjects.Graphics;
@@ -108,7 +115,8 @@ export class PauseOverlay {
       if (screen.kind === "action") {
         const item = screen.items[i];
         const labelColor = isPauseMenuItemDisabled(item) ? COLOR_DISABLED : selected ? COLOR_SELECTED : COLOR_TEXT;
-        row.label.setVisible(rowVisible).setText(item.label).setColor(labelColor);
+        row.label.setVisible(rowVisible).setText(item.label);
+        setTextColor(row.label, labelColor);
         row.label.setY(y);
         row.label
           .setX(centerX)
@@ -122,9 +130,9 @@ export class PauseOverlay {
 
       const item = screen.items[i];
       const disabled = (isPauseSubmenuItem(item) || isPauseCommandItem(item)) && isPauseMenuItemDisabled(item);
-      const labelColor = disabled ? COLOR_DISABLED : selected ? COLOR_SELECTED : COLOR_TEXT;
-      const valueColor = disabled ? COLOR_DISABLED : selected ? COLOR_SELECTED : COLOR_TEXT;
-      row.label.setVisible(rowVisible).setText(item.label).setColor(labelColor);
+      const color = disabled ? COLOR_DISABLED : selected ? COLOR_SELECTED : COLOR_TEXT;
+      row.label.setVisible(rowVisible).setText(item.label);
+      setTextColor(row.label, color);
       row.label.setY(y);
       if (!rowVisible) {
         row.leftArrow.setVisible(false);
@@ -144,8 +152,8 @@ export class PauseOverlay {
           .setText(">")
           .setPosition(layoutLeft + LAYOUT_WIDTH - 14, y)
           .setOrigin(0, 0)
-          .setFontSize(11)
-          .setColor(valueColor);
+          .setFontSize(11);
+        setTextColor(row.value, color);
         row.rightArrow.setVisible(false);
         continue;
       }
@@ -162,8 +170,8 @@ export class PauseOverlay {
           .setText(waiting ? "PRESS KEY" : formatKeyBinding(item.keys))
           .setPosition(layoutLeft + LAYOUT_WIDTH - 48, y)
           .setOrigin(0.5, 0)
-          .setFontSize(11)
-          .setColor(waiting || selected ? COLOR_SELECTED : COLOR_TEXT);
+          .setFontSize(11);
+        setTextColor(row.value, waiting ? COLOR_SELECTED : color);
         row.rightArrow.setVisible(false);
         continue;
       }
@@ -192,22 +200,22 @@ export class PauseOverlay {
         .setText("<")
         .setPosition(layoutLeft + LAYOUT_WIDTH - 62, y)
         .setOrigin(1, 0)
-        .setFontSize(11)
-        .setColor(canMovePauseOption(item, -1) ? valueColor : COLOR_DISABLED);
+        .setFontSize(11);
+      setTextColor(row.leftArrow, canMovePauseOption(item, -1) ? color : COLOR_DISABLED);
       row.value
         .setVisible(true)
         .setText(currentPauseOptionLabel(item))
         .setPosition(layoutLeft + LAYOUT_WIDTH - 38, y)
         .setOrigin(0.5, 0)
-        .setFontSize(11)
-        .setColor(valueColor);
+        .setFontSize(11);
+      setTextColor(row.value, color);
       row.rightArrow
         .setVisible(true)
         .setText(">")
         .setPosition(layoutLeft + LAYOUT_WIDTH - 14, y)
         .setOrigin(0, 0)
-        .setFontSize(11)
-        .setColor(canMovePauseOption(item, 1) ? valueColor : COLOR_DISABLED);
+        .setFontSize(11);
+      setTextColor(row.rightArrow, canMovePauseOption(item, 1) ? color : COLOR_DISABLED);
     }
 
     for (let i = screen.items.length; i < this.rows.length; i++) {
