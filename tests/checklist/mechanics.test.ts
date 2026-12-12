@@ -12,6 +12,53 @@ import {
 } from "../support/harness.ts";
 
 describe("Checklist mechanics", () => {
+  test("the tick after walking off a rising support inherits stored lift speed", () => {
+    const specs: LevelEntitySpec[] = [];
+    withFloor(specs, 20, 0, 9);
+    const player = createPlayer(buildWorld(specs), 83, 160);
+    player.vx = 90;
+    player.setLiftVelocity(0, -90);
+    stepOnce(player, makeInput({ x: 1 }));
+    expect(player.onGround).toBeFalse();
+    const lifted = stepOnce(player, makeInput({ x: 1 })).snapshot;
+    expect(lifted.vy).toBeCloseTo(-75, 3);
+  });
+
+  test("passing a jump-through top while rising grants neither refills nor a ground jump", () => {
+    const world = buildWorld([{ kind: "jumpThruTile", col: 13, row: 15 }]);
+    const player = createPlayer(world, 108, 122);
+    player.vy = -105;
+    player.stamina = 30;
+    player.dashesLeft = 0;
+    stepOnce(player, makeInput());
+    expect(player.y).toBe(120);
+    expect(player.onGround).toBeFalse();
+    expect(player.onJumpThrough).toBeFalse();
+    const next = stepOnce(player, makeInput({ jumpPressed: true }));
+    expect(next.effects.some((e) => e.type === "jump")).toBeFalse();
+    expect(player.dashesLeft).toBe(0);
+    expect(player.stamina).toBe(30);
+  });
+
+  test("a cornerslip refills on a single descending graze without stopping the fall", () => {
+    const specs: LevelEntitySpec[] = [];
+    withFloor(specs, 20, 0, 9);
+    const player = createPlayer(buildWorld(specs), 81, 159);
+    player.vx = 130;
+    player.vy = 60;
+    player.stamina = 20;
+    player.dashesLeft = 0;
+    const graze = stepOnce(player, makeInput({ x: 1 })).snapshot;
+    expect(graze.left).toBe(79);
+    expect(graze.onGround).toBeTrue();
+    const leave = stepOnce(player, makeInput({ x: 1 })).snapshot;
+    expect(leave.onGround).toBeFalse();
+    expect(leave.vy).toBeGreaterThan(0);
+    expect(leave.vy).toBe(graze.vy);
+    expect(leave.stamina).toBe(110);
+    expect(leave.dashesLeft).toBe(1);
+  });
+
   test("directional spikes are safe only while moving in the direction they point", () => {
     const specs: LevelEntitySpec[] = [
       { kind: "spike", col: 15, row: 19, dir: "right" },

@@ -291,11 +291,6 @@ export class Player extends Actor {
       this.sweatJumpTimer = stepTimer(this.sweatJumpTimer, dt);
     }
 
-    const lift = this.liftBoost();
-    if (lift.y < 0 && this.wasOnGround && !this.onGround && this.vy >= 0) {
-      this.vy = lift.y;
-    }
-
     if (this.forceMoveXTimer > 0) {
       this.forceMoveXTimer = stepTimer(this.forceMoveXTimer, dt);
       this.moveXInput = this.forceMoveX;
@@ -323,14 +318,14 @@ export class Player extends Actor {
     this.moveH(mulFloat(this.vx, dt));
     this.moveV(mulFloat(this.vy, dt));
 
+    // Keep the pre-movement sample for the next tick's walk-off check.
+    this.wasOnGround = this.onGround;
     this.refreshEnvironment();
     this.updateHairState(dt);
 
     if (this.justRespawned && (this.vx !== 0 || this.vy !== 0)) {
       this.justRespawned = false;
     }
-
-    this.wasOnGround = this.onGround;
   }
 
   consumeEffects(): PlayerEffect[] {
@@ -693,8 +688,8 @@ export class Player extends Actor {
   private refreshEnvironment(): void {
     const body = this.getHitboxBounds();
     const ground = this.world.probeGround(body.x, body.y, body.w, body.h);
-    this.onGround = ground.onGround;
-    this.onJumpThrough = ground.onJumpThrough;
+    this.onGround = this.vy >= 0 && ground.onGround;
+    this.onJumpThrough = this.onGround && ground.onJumpThrough;
     this.wallDir = this.world.wallDirAt(body.x, body.y, body.w, body.h);
   }
 
@@ -794,6 +789,11 @@ export class Player extends Actor {
   private normalUpdate(): PlayerState {
     const dt = this.frameDt;
     const input = this.input;
+
+    if (this.wasOnGround && !this.onGround && this.vy >= 0) {
+      const lift = this.liftBoost();
+      if (lift.y < 0) this.vy = lift.y;
+    }
 
     if (this.tryStartGrab(input)) {
       return "climb";
