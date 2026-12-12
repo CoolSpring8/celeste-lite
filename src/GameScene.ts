@@ -778,9 +778,7 @@ export class GameScene extends Phaser.Scene {
 
       const codes = this.bindingCodes(action);
       const currentlyHeld = codes.some((code) => this.heldKeyCodes.has(code));
-      const justPressed = codes.some((code) =>
-        this.heldKeyCodes.has(code) && !this.sampledGameplayHeldKeyCodes.has(code)
-      );
+      const justPressed = this.hasNewGameplayPress(action);
       const justReleased = codes.some((code) =>
         !this.heldKeyCodes.has(code) && this.sampledGameplayHeldKeyCodes.has(code)
       );
@@ -832,6 +830,12 @@ export class GameScene extends Phaser.Scene {
 
   private actionHeld(action: KeyBindingAction): boolean {
     return this.bindingCodes(action).some((code) => this.heldKeyCodes.has(code));
+  }
+
+  private hasNewGameplayPress(action: GameplayButtonAction): boolean {
+    return this.bindingCodes(action).some((code) =>
+      this.heldKeyCodes.has(code) && !this.sampledGameplayHeldKeyCodes.has(code)
+    );
   }
 
   private actionPressed(action: KeyBindingAction): boolean {
@@ -2290,7 +2294,6 @@ export class GameScene extends Phaser.Scene {
     this.accumulator = addFloat(this.accumulator, frameDt);
 
     while (this.unpauseRecovery.active && this.accumulator >= this.fixedDt) {
-      this.resetGameplayInputSampling();
       const result = this.unpauseRecovery.step(this.currentUnpauseRecoveryHeldState());
 
       if (result.openPause) {
@@ -2306,17 +2309,19 @@ export class GameScene extends Phaser.Scene {
       }
 
       if (result.blockGameplay) {
+        this.resetGameplayInputSampling();
         this.accumulator = subFloat(this.accumulator, this.fixedDt);
         continue;
       }
 
-      if (result.queueJump) {
+      // The normal sampler handles fresh presses, including a second binding for a buffered action.
+      if (result.queueJump && !this.hasNewGameplayPress("jump")) {
         this.controls.queuePress("jump");
       }
-      if (result.queueDash) {
+      if (result.queueDash && !this.hasNewGameplayPress("dash")) {
         this.controls.queuePress("dash");
       }
-      if (result.queueCrouchDash) {
+      if (result.queueCrouchDash && !this.hasNewGameplayPress("crouchDash")) {
         this.controls.queuePress("crouchDash");
       }
       this.resumePauseManagedEffects();

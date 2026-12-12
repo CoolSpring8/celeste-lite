@@ -1,6 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
 import { DEFAULT_KEY_BINDINGS, normalizeKeyBindings } from "../../src/input/keybindings.ts";
 import { PlayerControls } from "../../src/input/PlayerControls.ts";
+import { UnpauseRecovery } from "../../src/pause/unpauseRecovery.ts";
 
 type GameSceneConstructor = typeof import("../../src/GameScene.ts").GameScene;
 
@@ -105,7 +106,7 @@ async function createSceneHarness(): Promise<InstanceType<GameSceneConstructor> 
   scene.maxSteps = 6;
   scene.game = { loop: { rawDelta: 16 } };
   scene.pauseMenu = { isOpen: false };
-  scene.unpauseRecovery = { active: false };
+  scene.unpauseRecovery = new UnpauseRecovery();
   scene.pauseOverlay = { hide() {} };
   scene.player = {
     inControl: true,
@@ -162,9 +163,17 @@ function keyUp(code: string): KeyboardEvent {
   } as KeyboardEvent;
 }
 
+function runFrames(scene: Record<string, unknown>, count: number, hz = 60): void {
+  const delta = 1000 / hz;
+  (scene.game as { loop: { rawDelta: number } }).loop.rawDelta = delta;
+  for (let frame = 0; frame < count; frame++) {
+    (scene.update as (time: number, delta: number) => void)(frame * delta, delta);
+  }
+}
+
 function installFixedStepGameplayStubs(scene: Record<string, unknown>) {
   let worldUpdates = 0;
-  let playerUpdates = 0;
+  const inputs: ReturnType<PlayerControls["update"]>[] = [];
 
   const snapshot = {
     dead: false,
@@ -189,8 +198,8 @@ function installFixedStepGameplayStubs(scene: Record<string, unknown>) {
     inControl: true,
     timePaused: false,
     canRetry: true,
-    update() {
-      playerUpdates++;
+    update(_dt: number, input: ReturnType<PlayerControls["update"]>) {
+      inputs.push(input);
     },
     tickInputBuffers() {},
     consumeFreezeRequest: () => 0,
@@ -211,8 +220,9 @@ function installFixedStepGameplayStubs(scene: Record<string, unknown>) {
   scene.tryHandleBottomFallout = () => false;
 
   return {
+    inputs,
     get playerUpdates() {
-      return playerUpdates;
+      return inputs.length;
     },
     get worldUpdates() {
       return worldUpdates;
@@ -248,14 +258,7 @@ describe("GameScene input edge lifecycle", () => {
 
   test("catch-up fixed steps do not repeat one sampled gameplay press", async () => {
     const scene = await createSceneHarness();
-    installFixedStepGameplayStubs(scene);
-    const inputs: ReturnType<PlayerControls["update"]>[] = [];
-    (scene.player as { update: (dt: number, input: ReturnType<PlayerControls["update"]>) => void }).update = (
-      _dt,
-      input,
-    ) => {
-      inputs.push(input);
-    };
+    const { inputs } = installFixedStepGameplayStubs(scene);
 
     (scene.onKeyDown as (event: KeyboardEvent) => void)(keyDown("KeyJ"));
     (scene.game as { loop: { rawDelta: number } }).loop.rawDelta = 1000 / 30;
@@ -443,6 +446,38 @@ describe("GameScene input edge lifecycle", () => {
 
     const root = (scene.createPauseRootMenu as () => { items: Array<{ label: string; disabled?: boolean }> })();
     expect(root.items.find((item) => item.label === "Retry")?.disabled).toBeTrue();
+  });
+
+  for (const pressFrame of [5, 6, 9, 10, 11, 12]) {
+    test(`unpause samples gameplay presses beginning on recovery frame ${pressFrame}`, async () => {
+      const scene = await createSceneHarness();
+      const { inputs } = installFixedStepGameplayStubs(scene);
+      scene.unpauseRecovery.start(scene.currentUnpauseRecoveryHeldState());
+      runFrames(scene, pressFrame);
+      for (const code of ["KeyJ", "KeyK", "KeyL"]) {
+        scene.onKeyDown(keyDown(code));
+      }
+      runFrames(scene, 14 - pressFrame);
+
+      // Gameplay resumes on frame 10. Only holds beginning on frame 6 or later qualify.
+      const expected = [10, 11, 12, 13].map((frame) => pressFrame >= 6 && frame === Math.max(10, pressFrame));
+      expect(inputs.map((input) => input.jumpPressed)).toEqual(expected);
+      expect(inputs.map((input) => input.dashPressed)).toEqual(expected);
+      expect(inputs.map((input) => input.crouchDashPressed)).toEqual(expected);
+    });
+  }
+
+  test("a second binding pressed on the return frame does not duplicate a buffered jump", async () => {
+    const scene = await createSceneHarness();
+    const { inputs } = installFixedStepGameplayStubs(scene);
+    scene.gameOptions.keyboardBindings = { ...TEST_BINDINGS, jump: ["KeyJ", "Space"] };
+    scene.unpauseRecovery.start(scene.currentUnpauseRecoveryHeldState());
+    runFrames(scene, 9);
+    scene.onKeyDown(keyDown("KeyJ"));
+    runFrames(scene, 1);
+    scene.onKeyDown(keyDown("Space"));
+    runFrames(scene, 1, 30);
+    expect(inputs.map((input) => input.jumpPressed)).toEqual([true, false]);
   });
 
   test("unpause recovery consumes held input separately and clears raw press edges", async () => {
