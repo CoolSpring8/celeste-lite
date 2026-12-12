@@ -1,6 +1,6 @@
 import Phaser from "phaser";
 import type { AirDashAssist } from "./assists";
-import { COLORS, PLAYER_CONFIG, VIEWPORT, WORLD } from "./constants";
+import { COLORS, PLAYER_CONFIG, SIMULATION_DT, VIEWPORT, WORLD } from "./constants";
 import { DisplacementSystem } from "./displacement/DisplacementSystem";
 import { EntityWorld, spikeTriangles } from "./entities/EntityWorld";
 import { Grid } from "./entities/core/Grid";
@@ -205,7 +205,7 @@ export class GameScene extends Phaser.Scene {
 
   private accumulator = 0;
   private simulationTime = 0;
-  private readonly fixedDt = toFloat(FIXED_STEP_SECONDS);
+  private readonly fixedDt = SIMULATION_DT;
   private readonly maxSteps = 6;
   private freezeTimer = 0;
   private effectsPaused = false;

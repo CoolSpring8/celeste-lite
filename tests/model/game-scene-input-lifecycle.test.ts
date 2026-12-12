@@ -1,4 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
+import { SIMULATION_DT } from "../../src/constants.ts";
 import { DEFAULT_KEY_BINDINGS, normalizeKeyBindings } from "../../src/input/keybindings.ts";
 import { PlayerControls } from "../../src/input/PlayerControls.ts";
 import { parseLevel } from "../../src/level.ts";
@@ -107,7 +108,7 @@ async function createSceneHarness(): Promise<InstanceType<GameSceneConstructor> 
   scene.confirmBufferTimer = 0;
   scene.accumulator = 0;
   scene.simulationTime = 0;
-  scene.fixedDt = Math.fround(1 / 60);
+  scene.fixedDt = SIMULATION_DT;
   scene.maxSteps = 6;
   scene.game = { loop: { rawDelta: 16 } };
   scene.pauseMenu = { isOpen: false };

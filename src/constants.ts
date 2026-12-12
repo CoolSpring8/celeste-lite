@@ -1,3 +1,7 @@
+// XNA's 60 Hz TargetElapsedTime is 166,667 TimeSpan ticks. Rounding 1/60
+// directly to float instead gives jump grace and variable jumps an extra tick.
+export const SIMULATION_DT = Math.fround(0.0166667);
+
 export const WORLD = {
   tile: 8,
   cols: 52,

@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import { SIMULATION_DT } from "../../src/constants.ts";
 import {
   approach,
   dashDirection,
   mulFloat,
   roundToEvenInt,
   sign,
-  toFloat,
 } from "../../src/player/math.ts";
 
 describe("Math parity helpers", () => {
@@ -26,13 +26,12 @@ describe("Math parity helpers", () => {
   });
 
   test("float32 helpers keep Celeste-style dt math in single precision", () => {
-    const dt = toFloat(1 / 60);
-    const accelStep = mulFloat(900, dt);
+    const accelStep = mulFloat(900, SIMULATION_DT);
     const climbed = approach(0, 80, accelStep);
 
-    expect(dt).toBe(0.01666666753590107);
-    expect(accelStep).toBe(15.000000953674316);
-    expect(climbed).toBe(15.000000953674316);
+    expect(SIMULATION_DT).toBe(Math.fround(166667 / 10_000_000));
+    expect(accelStep).toBe(15.000029563903809);
+    expect(climbed).toBe(accelStep);
   });
 
   test("dash direction snaps to Monocle eight-way float32 vectors", () => {

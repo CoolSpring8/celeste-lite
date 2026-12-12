@@ -6,6 +6,7 @@ import {
   createPlayer,
   createPlayerOnFloor,
   makeInput,
+  step,
   stepOnce,
   withFloor,
 } from "../support/harness.ts";
@@ -36,23 +37,38 @@ describe("Checklist mechanics", () => {
     withFloor(specs, 20, 0, 9);
     const world = buildWorld(specs);
 
-    const withinWindow = createPlayerOnFloor(world, 44, 20);
-    stepOnce(withinWindow, makeInput());
-    withinWindow.x = 220;
-    for (let frame = 0; frame < 5; frame++) {
-      stepOnce(withinWindow, makeInput());
+    function jumpAfter(ticks: number) {
+      const player = createPlayerOnFloor(world, 83);
+      player.vx = 90;
+      // The last grounded update carries the player off the ledge.
+      expect(stepOnce(player, makeInput({ x: 1 })).snapshot.onGround).toBeFalse();
+      step(player, makeInput({ x: 1 }), ticks - 1);
+      return stepOnce(player, makeInput({ x: 1, jumpPressed: true })).snapshot.vy;
     }
-    const coyoteJump = stepOnce(withinWindow, makeInput({ jump: true, jumpPressed: true }));
-    expect(coyoteJump.snapshot.vy).toBeLessThan(0);
+    expect(jumpAfter(5)).toBe(-105);
+    expect(jumpAfter(6)).toBeGreaterThanOrEqual(0);
+  });
 
-    const afterWindow = createPlayerOnFloor(world, 44, 20);
-    stepOnce(afterWindow, makeInput());
-    afterWindow.x = 220;
-    for (let frame = 0; frame < 6; frame++) {
-      stepOnce(afterWindow, makeInput());
-    }
-    const lateJump = stepOnce(afterWindow, makeInput({ jump: true, jumpPressed: true }));
-    expect(lateJump.snapshot.vy).toBeGreaterThanOrEqual(0);
+  test("a held jump sustains launch speed for 12 ticks including takeoff", () => {
+    const specs: LevelEntitySpec[] = [];
+    withFloor(specs);
+    const player = createPlayerOnFloor(buildWorld(specs));
+    stepOnce(player, makeInput({ jumpPressed: true }));
+    step(player, makeInput({ jump: true }), 11);
+    expect(player.vy).toBe(-105);
+    expect(stepOnce(player, makeInput({ jump: true })).snapshot.vy).toBeGreaterThan(-105);
+  });
+
+  test("grounded dash refills ten frames after the press, including three freeze frames", () => {
+    const specs: LevelEntitySpec[] = [];
+    withFloor(specs);
+    const player = createPlayerOnFloor(buildWorld(specs));
+    stepOnce(player, makeInput({ x: 1, dashPressed: true }));
+    step(player, makeInput({ x: 1 }), 9);
+    expect(player.dashesLeft).toBe(0);
+    const extended = stepOnce(player, makeInput({ x: 1, jumpPressed: true }));
+    expect(extended.snapshot.dashesLeft).toBe(1);
+    expect(extended.effects).toContainEqual(expect.objectContaining({ type: "super", extended: true }));
   });
 
   test("jump buffering is valid 3 frames before the first grounded snapshot and expires 4 frames early", () => {

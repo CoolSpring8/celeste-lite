@@ -58,6 +58,6 @@ describe("Checklist dashless tech", () => {
     stepOnce(player, makeInput({ x: -1 }));
     const wallboost = player.getSnapshot();
     expect(wallboost.stamina).toBeCloseTo(110, 5);
-    expect(wallboost.vx).toBeCloseTo(-125.6666666667, 5);
+    expect(wallboost.vx).toBeCloseTo(-125.66666, 5);
   });
 });

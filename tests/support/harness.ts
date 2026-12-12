@@ -1,10 +1,10 @@
-import { PLAYER_CONFIG, WORLD } from "../../src/constants.ts";
+import { PLAYER_CONFIG, SIMULATION_DT, WORLD } from "../../src/constants.ts";
 import { EntityWorld } from "../../src/entities/EntityWorld.ts";
 import type { LevelEntitySpec } from "../../src/entities/types.ts";
 import { Player } from "../../src/player/Player.ts";
 import type { InputState, PlayerEffect, PlayerSnapshot } from "../../src/player/types.ts";
 
-export const DT = 1 / 60;
+export const DT = SIMULATION_DT;
 const f32 = Math.fround;
 const freezeTimers = new WeakMap<Player, number>();
 
