@@ -208,9 +208,27 @@ describe("Checklist dash tech", () => {
     }
 
     expect(afterDash.state).toBe("normal");
+    expect(afterDash.vy).toBeLessThan(0);
+    expect(afterDash.isCrouched).toBeTrue();
+    for (let frame = 0; frame < 20 && afterDash.vy <= 0; frame++) {
+      expect(player.getHurtboxBounds().h).toBe(PLAYER_GEOMETRY.crouchHurtboxH);
+      afterDash = stepOnce(player, makeInput()).snapshot;
+    }
+    expect(afterDash.vy).toBeGreaterThan(0);
     expect(afterDash.isCrouched).toBeFalse();
-    expect(afterDash.hitboxH).toBe(PLAYER_GEOMETRY.hitboxH);
     expect(player.getHurtboxBounds().h).toBe(PLAYER_GEOMETRY.hurtboxH);
+  });
+
+  test("an immediate second airborne demo stands up before the player starts falling", () => {
+    const player = createPlayer(buildWorld([]), 104, 160);
+    player.tryRefill(2);
+    stepOnce(player, makeInput({ y: -1, crouchDashPressed: true }));
+    step(player, makeInput({ y: -1 }), 14);
+    expect(player.state).toBe("normal");
+    expect(player.getSnapshot().isCrouched).toBeTrue();
+    const next = stepOnce(player, makeInput({ x: 1, crouchDashPressed: true })).snapshot;
+    expect(next.state).toBe("dash");
+    expect(next.isCrouched).toBeFalse();
   });
 
   test("neutral dash startup can redirect downward without becoming a demo", () => {
@@ -240,7 +258,7 @@ describe("Checklist dash tech", () => {
     expect(player.getHurtboxBounds().h).toBe(PLAYER_GEOMETRY.hurtboxH);
   });
 
-  test("crouch dash uncrouches when the dash ends", () => {
+  test("a grounded crouch dash stands on the first normal movement tick with down released", () => {
     const specs: LevelEntitySpec[] = [];
     withFloor(specs, 20);
     const world = buildWorld(specs);
@@ -258,7 +276,8 @@ describe("Checklist dash tech", () => {
     }
 
     expect(last.state).toBe("normal");
-    expect(last.isCrouched).toBeFalse();
+    expect(last.isCrouched).toBeTrue();
+    expect(stepOnce(player, makeInput({ x: 1 })).snapshot.isCrouched).toBeFalse();
   });
 
   test("wavedash produces hyper values and restores the dash when extended", () => {

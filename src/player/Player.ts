@@ -93,7 +93,6 @@ export class Player extends Actor {
   private dashTrailTimer = 0;
   private freezeRequestTimer = 0;
   private dashStartedOnGround = false;
-  private crouchDashActive = false;
 
   private wallSlideTimer: number;
   private wallSlideDir = 0;
@@ -468,7 +467,6 @@ export class Player extends Actor {
     this.dashTrailTimer = 0;
     this.freezeRequestTimer = 0;
     this.dashStartedOnGround = false;
-    this.crouchDashActive = false;
 
     this.wallSlideTimer = this.cfg.gravity.wallSlideTime;
     this.wallSlideDir = 0;
@@ -1040,9 +1038,10 @@ export class Player extends Actor {
 
     if (!this.onGround && this.ducking && this.canUnDuck()) {
       this.setDucking(false);
-    } else if (this.crouchDashActive) {
+    } else if (this.dashPressCrouches || this.input.y === 1) {
       this.setDucking(true);
     }
+    this.consumeDashPress();
 
     this.emit({ type: "dash_begin", dashColor: this.resolveDashTrailColor() });
     this.requestFreeze(this.cfg.dash.freezeTime);
@@ -1249,8 +1248,6 @@ export class Player extends Actor {
   }
 
   private startDash(): PlayerState {
-    this.crouchDashActive = this.dashPressCrouches || this.input.y === 1;
-    this.consumeDashPress();
     this.wasDashB = this.dashesLeft === 2;
     this.dashesLeft = Math.max(0, this.dashesLeft - 1);
     if (this.assistOptions.airDashes === "infinite") {
@@ -1308,13 +1305,6 @@ export class Player extends Actor {
 
     if (this.vy < 0) {
       this.vy = mulFloat(this.vy, this.cfg.dash.endDashUpMult);
-    }
-
-    if (this.crouchDashActive) {
-      if (this.input.y !== 1 && this.canUnDuck()) {
-        this.setDucking(false);
-      }
-      this.crouchDashActive = false;
     }
   }
 
@@ -1578,9 +1568,6 @@ export class Player extends Actor {
 
   private setDucking(value: boolean): void {
     if (this.ducking === value) return;
-    if (!value) {
-      this.crouchDashActive = false;
-    }
 
     const footY = this.getHitboxBottom();
     const nextHitbox = value ? this.duckHitbox : this.normalHitbox;
