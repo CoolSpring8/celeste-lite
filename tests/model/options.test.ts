@@ -113,6 +113,22 @@ describe("Game options", () => {
     });
   });
 
+  test("empty Pause bindings recover on load and save without resetting other actions", () => {
+    const storage = createStorage({
+      [GAME_OPTIONS_STORAGE_KEY]: JSON.stringify({
+        keyboardBindings: { pause: [], confirm: [], jump: ["Space"] },
+      }),
+    });
+    const options = loadGameOptions(storage);
+    expect(options.keyboardBindings.pause).toEqual(["Escape"]);
+    expect(options.keyboardBindings.confirm).toEqual([]);
+    expect(options.keyboardBindings.jump).toEqual(["Space"]);
+
+    options.keyboardBindings.pause = ["  "];
+    saveGameOptions(options, storage);
+    expect(JSON.parse(storage.getItem(GAME_OPTIONS_STORAGE_KEY)!).keyboardBindings.pause).toEqual(["Escape"]);
+  });
+
   test("invalid stored option payloads fall back to defaults", () => {
     const storage = createStorage({
       [GAME_OPTIONS_STORAGE_KEY]: "{not valid json",

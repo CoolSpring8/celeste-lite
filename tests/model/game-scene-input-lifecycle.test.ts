@@ -2,7 +2,7 @@ import { describe, expect, mock, test } from "bun:test";
 import { DEFAULT_KEY_BINDINGS, normalizeKeyBindings } from "../../src/input/keybindings.ts";
 import { PlayerControls } from "../../src/input/PlayerControls.ts";
 import { parseLevel } from "../../src/level.ts";
-import { PauseMenuController } from "../../src/pause/menu.ts";
+import { isPauseKeyBindingItem, PauseMenuController } from "../../src/pause/menu.ts";
 import { UnpauseRecovery } from "../../src/pause/unpauseRecovery.ts";
 import { Player } from "../../src/player/Player.ts";
 
@@ -449,6 +449,52 @@ describe("GameScene input edge lifecycle", () => {
 
     const root = (scene.createPauseRootMenu as () => { items: Array<{ label: string; disabled?: boolean }> })();
     expect(root.items.find((item) => item.label === "Retry")?.disabled).toBeTrue();
+  });
+
+  test("keyboard config protects the last Pause key while allowing a replacement", async () => {
+    const scene = await createSceneHarness();
+    scene.pauseMenu = new PauseMenuController();
+    scene.pauseOverlay.render = () => {};
+    scene.captureKeyBindingAction = null;
+    const menu = scene.createKeyboardConfigMenu();
+    scene.pauseMenu.open(menu);
+    menu.selectedIndex = menu.items.findIndex((item) => isPauseKeyBindingItem(item) && item.action === "pause");
+    const row = menu.items[menu.selectedIndex];
+    if (!isPauseKeyBindingItem(row)) throw new Error("Expected the Pause binding row");
+
+    function tap(code: string) {
+      scene.onKeyDown(keyDown(code));
+      runFrames(scene, 1);
+      scene.onKeyUp(keyUp(code));
+    }
+
+    for (const code of ["Delete", "Backspace", "ArrowLeft", "ArrowRight"]) {
+      tap(code);
+      expect(scene.gameOptions.keyboardBindings.pause).toEqual(["KeyP"]);
+      expect(row.keys).toEqual(["KeyP"]);
+    }
+    tap("Enter");
+    tap("KeyP");
+    expect(scene.captureKeyBindingAction).toBeNull();
+    expect(row.keys).toEqual(["KeyP"]);
+
+    tap("Enter");
+    tap("KeyQ");
+    expect(row.keys).toEqual(["KeyP", "KeyQ"]);
+    tap("Enter");
+    tap("KeyP");
+    expect(row.keys).toEqual(["KeyQ"]);
+    expect(scene.gameOptions.keyboardBindings.pause).toEqual(["KeyQ"]);
+
+    menu.selectedIndex = menu.items.findIndex((item) => isPauseKeyBindingItem(item) && item.action === "jump");
+    tap("Delete");
+    expect(scene.gameOptions.keyboardBindings.jump).toEqual([]);
+    expect(row.keys).toEqual(["KeyQ"]);
+
+    menu.selectedIndex = menu.items.findIndex((item) => item.kind === "command");
+    tap("Enter");
+    expect(scene.gameOptions.keyboardBindings).toEqual(DEFAULT_KEY_BINDINGS);
+    expect(row.keys).toEqual(["Escape"]);
   });
 
   for (const pressFrame of [5, 6, 9, 10, 11, 12]) {

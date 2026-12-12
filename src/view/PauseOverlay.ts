@@ -267,6 +267,10 @@ export class PauseOverlay {
   private hintText(screen: PauseMenuScreen): string {
     if (screen.kind === "options") {
       if (screen.title === "KEYBOARD CONFIG") {
+        const selected = screen.items[screen.selectedIndex];
+        if (selected && isPauseKeyBindingItem(selected) && selected.action === "pause") {
+          return "ENTER TO EDIT  |  KEEP AT LEAST ONE PAUSE KEY";
+        }
         return "C/ENTER: ADD/REMOVE  |  LEFT/RIGHT/BKSP: CLEAR  |  X/ESC: BACK";
       }
 

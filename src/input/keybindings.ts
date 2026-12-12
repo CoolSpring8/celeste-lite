@@ -87,6 +87,11 @@ export function normalizeKeyBindings(value: unknown): KeyBindings {
     normalized[action] = normalizeKeyCodeList(source[action], DEFAULT_KEY_BINDINGS[action]);
   }
 
+  // Older saves could leave the only route back into keyboard config unbound.
+  if (normalized.pause.length === 0) {
+    normalized.pause = [...DEFAULT_KEY_BINDINGS.pause];
+  }
+
   return normalized;
 }
 

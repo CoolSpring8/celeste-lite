@@ -2115,9 +2115,8 @@ export class GameScene extends Phaser.Scene {
       {
         kind: "command",
         label: "Reset All to Defaults",
-        activate: (controller) => {
+        activate: () => {
           this.setKeyboardBindings(normalizeKeyBindings(DEFAULT_KEY_BINDINGS));
-          this.refreshKeyboardConfigScreen(controller.current);
         },
       },
     ];
@@ -2135,10 +2134,15 @@ export class GameScene extends Phaser.Scene {
   }
 
   private setKeyboardBindings(bindings: KeyBindings): void {
+    if (bindings.pause.length === 0) {
+      return;
+    }
+
     this.gameOptions = saveGameOptions({
       ...this.gameOptions,
-      keyboardBindings: normalizeKeyBindings(bindings),
+      keyboardBindings: bindings,
     });
+    this.refreshKeyboardConfigScreen(this.pauseMenu.current);
   }
 
   private refreshKeyboardConfigScreen(screen: PauseOptionsMenu | PauseActionMenu | null): void {
@@ -2202,7 +2206,6 @@ export class GameScene extends Phaser.Scene {
 
     this.setKeyboardBindings(bindings);
     this.captureKeyBindingAction = null;
-    this.refreshKeyboardConfigScreen(this.pauseMenu.current);
   }
 
   private firstPressedCode(): string | null {
@@ -2243,7 +2246,6 @@ export class GameScene extends Phaser.Scene {
     const bindings = normalizeKeyBindings(this.gameOptions.keyboardBindings);
     bindings[action] = [];
     this.setKeyboardBindings(bindings);
-    item.keys = [];
     if (this.captureKeyBindingAction === action) {
       this.captureKeyBindingAction = null;
     }
