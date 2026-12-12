@@ -5,6 +5,7 @@ import {
   buildWorld,
   createPlayer,
   makeInput,
+  step,
   stepOnce,
   withFloor,
 } from "../support/harness.ts";
@@ -55,9 +56,56 @@ describe("Checklist dashless tech", () => {
     stepOnce(player, makeInput({ grab: true, jump: true, jumpPressed: true, x: 0 }));
     expect(player.getSnapshot().stamina).toBeCloseTo(82.5, 5);
 
-    stepOnce(player, makeInput({ x: -1 }));
-    const wallboost = player.getSnapshot();
+    const turn = stepOnce(player, makeInput({ x: -1 })).snapshot;
+    expect(turn.stamina).toBe(82.5);
+    expect(turn.vx).toBeCloseTo(-10.83335, 4);
+    const wallboost = stepOnce(player, makeInput({ x: -1 })).snapshot;
     expect(wallboost.stamina).toBeCloseTo(110, 5);
     expect(wallboost.vx).toBeCloseTo(-125.66666, 5);
+  });
+
+  test("half stamina climb turns back into the wall on the refund frame", () => {
+    const specs: LevelEntitySpec[] = [];
+    for (let row = 4; row < 25; row++) specs.push({ kind: "solidTile", col: 10, row });
+    const player = createPlayer(buildWorld(specs), 76, 180);
+    stepOnce(player, makeInput({ grab: true }));
+    stepOnce(player, makeInput({ grab: true, jumpPressed: true }));
+    step(player, makeInput({ jump: true }), 10);
+    stepOnce(player, makeInput({ x: -1, jump: true }));
+    const second = stepOnce(player, makeInput({ x: 1, grab: true, jumpPressed: true }));
+    expect(second.snapshot.stamina).toBe(82.5);
+    expect(second.snapshot.vy).toBe(-105);
+    expect(second.snapshot.vx).toBeCloseTo(-79.16665, 4);
+    step(player, makeInput({ x: 1, jump: true }), 16);
+    expect(player.x).toBe(76);
+    expect(player.y).toBeLessThanOrEqual(140);
+  });
+
+  test("a turn on tick 12 is too late for the wallboost refund", () => {
+    const world = buildWorld([{ kind: "solidTile", col: 10, row: 20 }]);
+    const player = createPlayer(world, 76, 168);
+    stepOnce(player, makeInput({ grab: true }));
+    stepOnce(player, makeInput({ grab: true, jumpPressed: true }));
+    step(player, makeInput({ jump: true }), 11);
+    step(player, makeInput({ jump: true, x: -1 }), 2);
+    expect(player.stamina).toBe(82.5);
+  });
+
+  test("wallboost refunds the full climb cost even off the ground or with little stamina", () => {
+    const specs: LevelEntitySpec[] = [{ kind: "solidTile", col: 10, row: 19 }];
+    withFloor(specs);
+    const world = buildWorld(specs);
+    const grounded = createPlayer(world, 76, 160);
+    stepOnce(grounded, makeInput({ grab: true }));
+    stepOnce(grounded, makeInput({ grab: true, jumpPressed: true }));
+    step(grounded, makeInput({ x: -1 }), 2);
+    expect(grounded.stamina).toBe(137.5);
+
+    const tired = createPlayer(world, 76, 155);
+    tired.stamina = 10;
+    stepOnce(tired, makeInput({ grab: true, jumpPressed: true }));
+    expect(tired.getSnapshot().isTired).toBeTrue();
+    step(tired, makeInput({ x: -1 }), 2);
+    expect(tired.stamina).toBe(10);
   });
 });

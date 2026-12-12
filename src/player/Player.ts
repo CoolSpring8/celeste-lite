@@ -214,13 +214,6 @@ export class Player extends Actor {
     }
     this.wallDustDir = 0;
 
-    if (this.forceMoveXTimer > 0) {
-      this.forceMoveXTimer = stepTimer(this.forceMoveXTimer, dt);
-      this.moveXInput = this.forceMoveX;
-    } else {
-      this.moveXInput = input.x;
-    }
-
     this.updateInputBuffers(dt, input);
 
     if (this.wallSlideDir !== 0) {
@@ -228,11 +221,14 @@ export class Player extends Actor {
       this.wallSlideDir = 0;
     }
 
+    // Player.Update resolves the boost against the previous tick's moveX.
+    // A turn back toward the wall can therefore climbjump on the refund tick.
     if (this.wallBoostTimer > 0) {
       this.wallBoostTimer = subFloat(this.wallBoostTimer, dt);
       if (this.moveXInput === this.wallBoostDir) {
         this.vx = toFloat(this.cfg.jump.wallJumpHSpeed * this.moveXInput);
-        this.stamina = minFloat(this.cfg.climb.max, addFloat(this.stamina, this.cfg.climb.jumpCost));
+        this.stamina = addFloat(this.stamina, this.cfg.climb.jumpCost);
+        this.sweatJumpTimer = 0;
         this.wallBoostTimer = 0;
       }
     }
@@ -298,6 +294,13 @@ export class Player extends Actor {
     const lift = this.liftBoost();
     if (lift.y < 0 && this.wasOnGround && !this.onGround && this.vy >= 0) {
       this.vy = lift.y;
+    }
+
+    if (this.forceMoveXTimer > 0) {
+      this.forceMoveXTimer = stepTimer(this.forceMoveXTimer, dt);
+      this.moveXInput = this.forceMoveX;
+    } else {
+      this.moveXInput = input.x;
     }
 
     if (this.moveXInput !== 0 && this.stateMachine.state !== "climb") {
@@ -1192,7 +1195,11 @@ export class Player extends Actor {
 
   private climbJump(): void {
     if (!this.onGround) {
-      this.consumeStamina(this.cfg.climb.jumpCost);
+      // Keep the full debit so a later wallboost restores the original
+      // stamina even if the jump took it below zero.
+      if (!this.assistOptions.infiniteStamina) {
+        this.stamina = subFloat(this.stamina, this.cfg.climb.jumpCost);
+      }
       this.sweatJumpTimer = SWEAT_JUMP_HOLD_TIME;
     }
 
