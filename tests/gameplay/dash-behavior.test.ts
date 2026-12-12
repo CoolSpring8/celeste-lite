@@ -192,6 +192,33 @@ describe("Dash behavior", () => {
     expect(jump.snapshot.vy).toBeCloseTo(-52.5, 5);
   });
 
+  test("an airborne crouch jump stands up before dash crouch input if there is room", () => {
+    for (const ceiling of [false, true]) {
+      const specs: LevelEntitySpec[] = [];
+      withFloor(specs, 20);
+      if (ceiling) specs.push({ kind: "solidTile", col: 12, row: 17 });
+      const world = buildWorld(specs);
+      for (const start of [
+        makeInput({ y: 1, dashPressed: true }),
+        makeInput({ x: 1, crouchDashPressed: true }),
+      ]) {
+        const player = createPlayerOnFloor(world);
+        stepOnce(player, makeInput({ y: 1 }));
+        stepOnce(player, makeInput({ y: 1, jumpPressed: true }));
+        step(player, makeInput({ y: 1, jump: true }), 4);
+        expect(player.getSnapshot().isCrouched).toBeTrue();
+        expect(player.vy).toBeLessThan(0);
+
+        const press = stepOnce(player, start).snapshot;
+        expect(press.state).toBe("dash");
+        expect(press.isCrouched).toBe(ceiling);
+        step(player, makeInput({ x: 1 }), 4);
+        expect(player.vx).toBe(240);
+        expect(player.getSnapshot().isCrouched).toBe(ceiling);
+      }
+    }
+  });
+
   test("down dash from held crouch stays crouched through dash cleanup", () => {
     const specs: LevelEntitySpec[] = [];
     withFloor(specs, 20);

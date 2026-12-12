@@ -1038,10 +1038,10 @@ export class Player extends Actor {
     this.vy = 0;
     this.dashDir = { x: 0, y: 0 };
 
-    if (this.crouchDashActive) {
-      this.setDucking(true);
-    } else if (!this.onGround && this.ducking && this.canUnDuck()) {
+    if (!this.onGround && this.ducking && this.canUnDuck()) {
       this.setDucking(false);
+    } else if (this.crouchDashActive) {
+      this.setDucking(true);
     }
 
     this.emit({ type: "dash_begin", dashColor: this.resolveDashTrailColor() });
