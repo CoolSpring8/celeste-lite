@@ -1368,6 +1368,9 @@ export class Player extends Actor {
         for (const j of [1, -1]) {
           const yOffset = i * j;
           if (!this.bodyCollidesAt(this.x + sign, this.y + yOffset)) {
+            if (yOffset < 0 && this.world.overlapsSpike(
+              this.bodyBoundsFor(this.requireBodyHitbox(), this.x + sign, this.y + yOffset),
+            )) continue;
             this.moveVExact(yOffset, false);
             this.moveHExact(sign, false);
             return true;
@@ -1408,8 +1411,10 @@ export class Player extends Actor {
   }
 
   private tryUpCornerCorrectionY(): boolean {
+    // Straight up dashes gained one extra pixel of forgiveness in 1.2.3.0.
+    const limit = this.cfg.movement.upwardCornerCorrection + (this.isUpDashAttackActive() ? 1 : 0);
     if (this.vx <= 0) {
-      for (let i = 1; i <= this.cfg.movement.upwardCornerCorrection; i++) {
+      for (let i = 1; i <= limit; i++) {
         if (!this.bodyCollidesAt(this.x - i, this.y - 1)) {
           this.x -= i;
           this.y -= 1;
@@ -1419,7 +1424,7 @@ export class Player extends Actor {
     }
 
     if (this.vx >= 0) {
-      for (let i = 1; i <= this.cfg.movement.upwardCornerCorrection; i++) {
+      for (let i = 1; i <= limit; i++) {
         if (!this.bodyCollidesAt(this.x + i, this.y - 1)) {
           this.x += i;
           this.y -= 1;
@@ -1609,8 +1614,15 @@ export class Player extends Actor {
   }
 
   private wallJumpCheck(dir: number): boolean {
-    return this.climbBoundsCheck(dir) &&
-      this.bodyCollidesAt(this.x + dir * this.cfg.jump.wallJumpCheckDist, this.y);
+    if (!this.climbBoundsCheck(dir)) return false;
+    const range = this.cfg.jump.wallJumpCheckDist;
+    if (this.bodyCollidesAt(this.x + dir * range, this.y)) return true;
+    if (!this.isUpDashAttackActive()) return false;
+
+    // Spikes block the extra two pixels, not a normal-range spiked wallbounce.
+    const x = this.x + dir * (range + 2);
+    return this.bodyCollidesAt(x, this.y) &&
+      !this.world.overlapsSpike(this.bodyBoundsFor(this.requireBodyHitbox(), x, this.y));
   }
 
   private climbBoundsCheck(dir: number): boolean {

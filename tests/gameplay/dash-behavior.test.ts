@@ -12,6 +12,48 @@ import {
 } from "../support/harness.ts";
 
 describe("Dash behavior", () => {
+  test("straight up dashes correct five pixels at the ceiling, ordinary jumps only four", () => {
+    const world = buildWorld([{ kind: "solidTile", col: 15, row: 15 }]);
+    for (const overlap of [4, 5, 6]) {
+      const dash = createPlayer(world, 116 + overlap, 139);
+      stepOnce(dash, makeInput({ y: -1, dashPressed: true }));
+      step(dash, makeInput({ y: -1 }), 4);
+      expect(dash.vy).toBe(overlap <= 5 ? -240 : 0);
+
+      const jump = createPlayer(world, 116 + overlap, 139);
+      jump.vy = -105;
+      stepOnce(jump, makeInput());
+      expect(jump.vy < 0).toBe(overlap <= 4);
+    }
+  });
+
+  test("updash wallbounce reaches across a four-pixel gap unless spikes intervene", () => {
+    for (const dir of [-1, 1] as const) {
+      const specs: LevelEntitySpec[] = [{ kind: "solidTile", col: 15, row: 15 }];
+      const bounce = (gap: number) => {
+        const player = createPlayer(buildWorld(specs), 124 - dir * (8 + gap), 132);
+        stepOnce(player, makeInput({ y: -1, dashPressed: true }));
+        step(player, makeInput({ y: -1 }), 4);
+        return stepOnce(player, makeInput({ jumpPressed: true })).snapshot;
+      };
+      expect(bounce(4).vx).toBe(-dir * 170);
+      expect(bounce(5).vx).toBe(0);
+      specs.push({ kind: "spike", col: 15 - dir, row: 15, dir: dir === 1 ? "left" : "right" });
+      expect(bounce(4).vx).toBe(0);
+    }
+  });
+
+  test("horizontal dash correction does not pop onto a spiked corner", () => {
+    const world = buildWorld([
+      { kind: "solidTile", col: 15, row: 15 },
+      { kind: "spike", col: 15, row: 14, dir: "up" },
+    ]);
+    const player = createPlayer(world, 116, 124);
+    stepOnce(player, makeInput({ x: 1, dashPressed: true }));
+    step(player, makeInput({ x: 1 }), 4);
+    expect([player.x, player.y, player.vx]).toEqual([116, 124, 0]);
+  });
+
   test("corner correction advances one pixel past the corner and ends that axis for the tick", () => {
     const world = buildWorld([{ kind: "solidTile", col: 15, row: 15 }]);
     const horizontal = createPlayer(world, 116, 124);
