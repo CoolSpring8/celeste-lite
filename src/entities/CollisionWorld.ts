@@ -1,3 +1,5 @@
+import type { Aabb } from "./types";
+
 export interface GroundProbe {
   onGround: boolean;
   onJumpThrough: boolean;
@@ -19,7 +21,8 @@ export interface CollisionWorld {
   probeGround(x: number, y: number, w: number, h: number): GroundProbe;
   overlapsJumpThrough(x: number, y: number, w: number, h: number): boolean;
   wouldLandOnJumpThruAt(x: number, y: number, w: number, h: number, dist: number): boolean;
-  findJumpThruNudgeY(x: number, y: number, w: number, h: number, maxNudge: number): number | null;
+  findJumpThruTop(x: number, y: number, w: number, h: number, maxNudge: number): number | null;
+  overlapsSpike(bounds: Aabb): boolean;
   collidesWithSpikeAt(
     x: number,
     y: number,

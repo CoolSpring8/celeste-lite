@@ -12,6 +12,37 @@ import {
 } from "../support/harness.ts";
 
 describe("Dash behavior", () => {
+  test("horizontal dashes up to six pixels into a jump-through snap feet to the top", () => {
+    const specs: LevelEntitySpec[] = [];
+    for (let col = 15; col < 21; col++) specs.push({ kind: "jumpThruTile", col, row: 15 });
+    for (const demo of [false, true]) {
+      const player = createPlayer(buildWorld(specs), 115, 126);
+      stepOnce(player, makeInput({ x: 1, dashPressed: !demo, crouchDashPressed: demo }));
+      step(player, makeInput({ x: 1 }), 5);
+      expect(player.y).toBe(120);
+      expect(player.onJumpThrough).toBeTrue();
+      const jump = stepOnce(player, makeInput({ x: 1, jumpPressed: true }));
+      expect(jump.snapshot.vx).toBe(demo ? 325 : 260);
+    }
+  });
+
+  test("dash correction cannot push through a solid ceiling or onto spikes", () => {
+    const platform = { kind: "jumpThruTile", col: 15, row: 15 } as const;
+    for (const obstacle of [
+      { kind: "solidTile", col: 15, row: 13 },
+      { kind: "spike", col: 15, row: 14, dir: "up" },
+    ] as const) {
+      const world = buildWorld([platform, obstacle]);
+      const player = createPlayer(world, 115, 126);
+      stepOnce(player, makeInput({ x: 1, dashPressed: true }));
+      step(player, makeInput({ x: 1 }), 5);
+      const body = player.getHitboxBounds();
+      expect(player.y).toBeGreaterThan(120);
+      expect(world.collideSolidAt(body.x, body.y, body.w, body.h)).toBeFalse();
+      expect(world.collidesWithSpike(player.getHurtboxBounds(), player.vx, player.vy)).toBeNull();
+    }
+  });
+
   test("dash enters state immediately and commits direction after the frozen startup", () => {
     const specs: LevelEntitySpec[] = [];
     withFloor(specs, 20);

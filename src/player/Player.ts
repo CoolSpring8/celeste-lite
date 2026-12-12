@@ -1341,17 +1341,20 @@ export class Player extends Actor {
     if (this.dashDir.y !== 0) return;
     const body = this.getHitboxBounds();
 
-    const nudgeY = this.world.findJumpThruNudgeY(
+    const platformTop = this.world.findJumpThruTop(
       body.x,
       body.y,
       body.w,
       body.h,
       this.cfg.dash.hJumpThruNudge,
     );
-    if (nudgeY === null) return;
+    if (platformTop === null) return;
 
-    this.y = nudgeY;
-    this.clearVerticalRemainder();
+    // Player.y is the foot, not the top of the collider. The destination
+    // must be safe even when our current speed would make spikes harmless.
+    const target = { ...body, y: platformTop - body.h };
+    if (this.world.overlapsSpike(target) || this.bodyCollidesAt(this.x, platformTop)) return;
+    this.moveVExact(platformTop - this.getHitboxBottom());
   }
 
   private tryDashHorizontalCollision(sign: number): DashHorizontalCollisionResult {

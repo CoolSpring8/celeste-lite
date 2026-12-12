@@ -202,7 +202,7 @@ export class EntityWorld implements SolidGrid, CollisionWorld {
     return false;
   }
 
-  findJumpThruNudgeY(x: number, y: number, w: number, h: number, maxNudge: number): number | null {
+  findJumpThruTop(x: number, y: number, w: number, h: number, maxNudge: number): number | null {
     const left = Math.floor(x / WORLD.tile);
     const right = Math.floor((x + w - 1) / WORLD.tile);
     const top = Math.floor(y / WORLD.tile);
@@ -223,13 +223,8 @@ export class EntityWorld implements SolidGrid, CollisionWorld {
           continue;
         }
 
-        const nudgeY = tileTop - h;
-        if (nudgeY >= y) {
-          continue;
-        }
-
-        if (bestY === null || nudgeY > bestY) {
-          bestY = nudgeY;
+        if (bestY === null || tileTop > bestY) {
+          bestY = tileTop;
         }
       }
     }
@@ -264,6 +259,10 @@ export class EntityWorld implements SolidGrid, CollisionWorld {
     }
 
     return consumed;
+  }
+
+  overlapsSpike(bounds: Aabb): boolean {
+    return this.collideCheck(SpikeHazardEntity, bounds);
   }
 
   collidesWithSpike(hurtbox: Aabb, vx = 0, vy = 0): SpikeHazardEntity | null {
