@@ -192,6 +192,51 @@ describe("Dash behavior", () => {
     expect(jump.snapshot.vy).toBeCloseTo(-52.5, 5);
   });
 
+  test("buffered dashes sample down when the dash begins and preserve the crouch binding", () => {
+    const world = buildWorld([]);
+    for (const [pressedDown, startsDown, dedicated] of [
+      [true, false, false],
+      [false, true, false],
+      [false, false, true],
+    ]) {
+      const player = createPlayer(world, 100, 160);
+      player.tryRefill(2);
+      stepOnce(player, makeInput({ x: 1, dashPressed: true }));
+      step(player, makeInput({ x: 1 }), 11);
+      // Buffer the next dash during the last few ticks of the first dash.
+      stepOnce(player, makeInput({
+        y: pressedDown ? 1 : 0,
+        dashPressed: !dedicated,
+        crouchDashPressed: dedicated,
+      }));
+      const held = { dash: !dedicated, crouchDash: dedicated };
+      step(player, makeInput(held), 2);
+      expect(player.state).toBe("normal");
+      const next = stepOnce(player, makeInput({ ...held, y: startsDown ? 1 : 0 })).snapshot;
+      expect(next.state).toBe("dash");
+      expect(next.isCrouched).toBe(startsDown || dedicated);
+    }
+  });
+
+  test("holding the first dash button cannot keep a released second binding buffered", () => {
+    for (const firstIsDemo of [false, true]) {
+      const player = createPlayer(buildWorld([]), 100, 160);
+      player.tryRefill(2);
+      const held = { dash: !firstIsDemo, crouchDash: firstIsDemo };
+      stepOnce(player, makeInput({ ...held, dashPressed: !firstIsDemo, crouchDashPressed: firstIsDemo }));
+      step(player, makeInput(held), 11);
+      stepOnce(player, makeInput({
+        dash: true,
+        crouchDash: true,
+        dashPressed: firstIsDemo,
+        crouchDashPressed: !firstIsDemo,
+      }));
+      step(player, makeInput(held), 3);
+      expect(player.state).toBe("normal");
+      expect(player.dashesLeft).toBe(1);
+    }
+  });
+
   test("an airborne crouch jump stands up before dash crouch input if there is room", () => {
     for (const ceiling of [false, true]) {
       const specs: LevelEntitySpec[] = [];

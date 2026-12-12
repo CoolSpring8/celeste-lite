@@ -1743,12 +1743,10 @@ export class Player extends Actor {
       this.tickJumpPressBuffer(dt, input.jump);
     }
 
-    if (input.crouchDashPressed) {
+    if (input.crouchDashPressed || input.dashPressed) {
       this.dashPressBufferTimer = toFloat(input.dashPressBufferTime ?? this.cfg.input.dashBufferTime);
-      this.dashPressCrouches = true;
-    } else if (input.dashPressed) {
-      this.dashPressBufferTimer = toFloat(input.dashPressBufferTime ?? this.cfg.input.dashBufferTime);
-      this.dashPressCrouches = input.y === 1;
+      // Buffer the button. A manual demo samples down in dashBegin.
+      this.dashPressCrouches = input.crouchDashPressed;
     } else {
       this.tickDashPressBuffer(dt, input.dash, input.crouchDash);
     }
@@ -1771,9 +1769,9 @@ export class Player extends Actor {
   }
 
   private tickDashPressBuffer(dt: number, dashHeld: boolean, crouchDashHeld: boolean): void {
-    if (!dashHeld && !crouchDashHeld) {
-      this.dashPressBufferTimer = 0;
-      this.dashPressCrouches = false;
+    const held = this.dashPressCrouches ? crouchDashHeld : dashHeld;
+    if (!held) {
+      this.consumeDashPress();
     } else if (this.dashPressBufferTimer > 0) {
       this.dashPressBufferTimer = stepTimer(this.dashPressBufferTimer, dt);
       if (this.dashPressBufferTimer <= 0) {
