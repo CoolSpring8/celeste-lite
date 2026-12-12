@@ -76,6 +76,24 @@ describe("Level room mechanics", () => {
     expect(room.checkpoint).toEqual({ x: 4, y: 16 });
   });
 
+  test("re-entry markers cannot snap to closer ground in a neighboring room", () => {
+    const { rooms } = buildLevelFromBlueprints([
+      {
+        id: "upper",
+        bounds: { x: 0, y: 0, w: 56, h: 40 },
+        rows: ["", "", ".....X", ".....S", "..X"],
+      },
+      {
+        id: "lower",
+        bounds: { x: 0, y: 40, w: 56, h: 48 },
+        rows: ["S.S..X", "", "", "", "", "XXXXXXX"],
+      },
+    ]);
+    // Each candidate column also has a nearer surface across the boundary.
+    expect(nearestCheckpoint(rooms[1], { x: 20, y: 45 })).toEqual({ x: 20, y: 80 });
+    expect(nearestCheckpoint(rooms[0], { x: 44, y: 34 })).toEqual({ x: 44, y: 16 });
+  });
+
   test("snaps checkpoint spawns down to the nearest grounded slot inside the room", () => {
     const level = buildLevelFromBlueprints([
       {

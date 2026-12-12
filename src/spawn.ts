@@ -13,6 +13,10 @@ export function resolveGroundedSpawnPoint(
   authored: SpawnPoint,
 ): SpawnPoint {
   const maxSearch = Math.max(roomBounds.h + WORLD.tile, PLAYER_GEOMETRY.hitboxH + WORLD.tile);
+  // Entry uses the player's center, while respawn looks up the room at
+  // the feet. A floor across either boundary would change rooms on retry.
+  const minY = roomBounds.y + PLAYER_GEOMETRY.hitboxH * 0.5;
+  const bottom = roomBounds.y + roomBounds.h;
   let fallback: SpawnPoint | null = null;
 
   for (let delta = 0; delta <= maxSearch; delta++) {
@@ -21,6 +25,7 @@ export function resolveGroundedSpawnPoint(
       : [authored.y + delta, authored.y - delta];
 
     for (const y of candidates) {
+      if (y < minY || y >= bottom) continue;
       const candidate = { x: authored.x, y };
       if (!spawnFits(world, candidate)) {
         continue;
