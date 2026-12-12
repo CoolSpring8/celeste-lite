@@ -231,6 +231,27 @@ describe("Checklist dash tech", () => {
     expect(next.isCrouched).toBeFalse();
   });
 
+  test("a downward dash in coyote time only stays crouched when started with down", () => {
+    const specs: LevelEntitySpec[] = [];
+    withFloor(specs, 20, 0, 14);
+    const world = buildWorld(specs);
+    for (const startDown of [true, false]) {
+      const player = createPlayerOnFloor(world, 123);
+      player.vx = 90;
+      stepOnce(player, makeInput({ x: 1 }));
+      expect(player.onGround).toBeFalse();
+
+      stepOnce(player, makeInput({ x: 1, y: startDown ? 1 : 0, dashPressed: true }));
+      const frames = step(player, makeInput({ x: 1, y: 1 }), 8);
+      // Three freeze frames, then four moving ticks with jump grace left.
+      for (const { snapshot } of frames.slice(3, 7)) {
+        expect(snapshot.vy).toBeGreaterThan(0);
+        expect(snapshot.isCrouched).toBe(startDown);
+      }
+      expect(frames[7].snapshot.isCrouched).toBeFalse();
+    }
+  });
+
   test("neutral dash startup can redirect downward without becoming a demo", () => {
     const specs: LevelEntitySpec[] = [];
     withFloor(specs, 20);

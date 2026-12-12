@@ -307,8 +307,8 @@ export class Player extends Actor {
     // Canonical order: pre-physics helper nudges before main movement step.
     this.applyJumpThruAssist(dt);
     this.applyDashFloorSnap();
-    if (this.vy > 0 && this.canUnDuck() && !this.onGround) {
-      this.setDucking(false);
+    if (this.vy > 0 && !this.onGround && this.jumpGraceTimer <= 0) {
+      this.tryStand();
     }
 
     this.moveH(mulFloat(this.vx, dt));
