@@ -429,18 +429,21 @@ function buildBodyMasks(world: EntityWorld): BodyMaskRect[] {
   const tile = WORLD.tile;
 
   for (let row = 0; row < rows; row++) {
-    for (let col = 0; col < cols; col++) {
-      const cell = tileAt(world, col, row);
-      const x = col * tile;
-      const y = row * tile;
-
-      if (cell === TILE_SOLID) {
+    // Adjacent padded tiles overlap. One rectangle per run covers the same
+    // pixels, including the padding at either end of the run.
+    let start = -1;
+    for (let col = 0; col <= cols; col++) {
+      const solid = col < cols && tileAt(world, col, row) === TILE_SOLID;
+      if (solid && start < 0) {
+        start = col;
+      } else if (!solid && start >= 0) {
         masks.push({
-          x: x - SOLID_MASK_PAD,
-          y: y - SOLID_MASK_PAD,
-          w: tile + SOLID_MASK_PAD * 2,
+          x: start * tile - SOLID_MASK_PAD,
+          y: row * tile - SOLID_MASK_PAD,
+          w: (col - start) * tile + SOLID_MASK_PAD * 2,
           h: tile + SOLID_MASK_PAD * 2,
         });
+        start = -1;
       }
     }
   }

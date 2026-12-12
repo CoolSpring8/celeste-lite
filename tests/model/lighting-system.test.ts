@@ -429,6 +429,21 @@ describe("LightingSystem", () => {
     });
   });
 
+  test("mask runs keep gaps open and include the last column", async () => {
+    const { __lightingTestUtils } = await loadLightingModule();
+    const world = EntityWorld.fromSpecs(6, 2, [
+      ...makeFloor(0, 0, 1),
+      { kind: "jumpThruTile", col: 2, row: 0 },
+      ...makeFloor(0, 3, 5),
+      ...makeFloor(1, 0, 5),
+    ]);
+    expect(__lightingTestUtils.buildBodyMasks(world)).toEqual([
+      { x: -0.75, y: -0.75, w: 2 * WORLD.tile + 1.5, h: WORLD.tile + 1.5 },
+      { x: 3 * WORLD.tile - 0.75, y: -0.75, w: 3 * WORLD.tile + 1.5, h: WORLD.tile + 1.5 },
+      { x: -0.75, y: WORLD.tile - 0.75, w: 6 * WORLD.tile + 1.5, h: WORLD.tile + 1.5 },
+    ]);
+  });
+
   test("jump-through platforms do not contribute occluders or body masks", async () => {
     const { __lightingTestUtils } = await loadLightingModule();
     const world = EntityWorld.fromSpecs(WORLD.cols, WORLD.rows, [{ kind: "jumpThruTile", col: 10, row: 10 }]);
