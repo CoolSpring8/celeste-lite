@@ -124,6 +124,7 @@ const REFILL_GLOW_SIZE = Math.max(7, Math.round(WORLD.tile * 0.875));
 const REFILL_BODY_SIZE = Math.max(4, Math.round(WORLD.tile * 0.5));
 const REFILL_CONSUME_FREEZE_TIME = 0.05;
 const FIXED_STEP_SECONDS = 1 / 60;
+const FRAME_JITTER_SECONDS = 0.0005;
 const MAX_FRAME_DELTA = 0.1;
 const CONFIRM_SKIP_BUFFER_FRAMES = 2;
 const DEATH_SHAKE_DURATION_MS = 120;
@@ -205,6 +206,7 @@ export class GameScene extends Phaser.Scene {
   private gameOptions: GameOptions = loadGameOptions();
 
   private accumulator = 0;
+  private stepTolerance = FRAME_JITTER_SECONDS;
   private simulationTime = 0;
   private readonly fixedDt = SIMULATION_DT;
   private readonly maxSteps = 6;
@@ -370,7 +372,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     // Recovery, respawn and gameplay can share a frame. Add its time only once.
-    this.accumulator += simulationFrameDt;
+    this.accumulateFrameTime(simulationFrameDt);
     if (this.unpauseRecovery.active && this.advanceUnpauseRecovery()) {
       this.renderPassiveFrame();
       this.clearTransientKeyEdges();
@@ -520,13 +522,26 @@ export class GameScene extends Phaser.Scene {
     return this.clampedDeltaSeconds(deltaMs);
   }
 
-  // Keep the frame clock in double precision. Only simulation updates use the float32 timestep.
+  private accumulateFrameTime(dt: number): void {
+    // Rounded rAF timestamps can land just short of a tick (16.6, 33.3, 50 ms).
+    // Allow that while in sync. After a missed tick, wait for a full tick
+    // before borrowing again so clock drift can't cause a run of 0/2 frames.
+    if (this.accumulator <= FRAME_JITTER_SECONDS) {
+      this.stepTolerance = FRAME_JITTER_SECONDS;
+    } else if (this.accumulator >= FIXED_STEP_SECONDS - 2 * FRAME_JITTER_SECONDS) {
+      this.stepTolerance = Number.EPSILON;
+    }
+    this.accumulator += dt;
+  }
+
   private hasFixedStep(): boolean {
-    return this.accumulator + Number.EPSILON >= FIXED_STEP_SECONDS;
+    return this.accumulator + this.stepTolerance >= FIXED_STEP_SECONDS;
   }
 
   private consumeFixedStep(): void {
-    this.accumulator = Math.max(0, this.accumulator - FIXED_STEP_SECONDS);
+    // Keep even a small negative remainder so early ticks never create time.
+    // Only simulation updates use the float32 timestep.
+    this.accumulator -= FIXED_STEP_SECONDS;
   }
 
   private finishSimulationStep(): void {

@@ -235,6 +235,54 @@ function installFixedStepGameplayStubs(scene: Record<string, unknown>) {
   };
 }
 
+describe("GameScene frame pacing", () => {
+  async function simulateDisplay(hz: number, frames: number) {
+    const scene = await createSceneHarness();
+    const counters = installFixedStepGameplayStubs(scene);
+    let last = 0;
+    const ticks: number[] = [];
+    for (let frame = 1; frame <= frames; frame++) {
+      // Browsers report quantized rAF timestamps, e.g. 16.6, 33.3, 50 ms.
+      const now = Math.floor(frame * 10_000 / hz) / 10;
+      const before = counters.playerUpdates;
+      scene.game.loop.rawDelta = now - last;
+      scene.update(now, now - last);
+      ticks.push(counters.playerUpdates - before);
+      last = now;
+    }
+    return { ticks, elapsedMs: last, total: counters.playerUpdates, remainder: scene.accumulator };
+  }
+
+  for (const hz of [30, 60, 120, 144]) {
+    test(`rounded ${hz} Hz timestamps keep the same tick cadence as exact timestamps`, async () => {
+      const { ticks, remainder } = await simulateDisplay(hz, hz * 2);
+      const expected = ticks.map((_, i) => Math.floor((i + 1) * 60 / hz) - Math.floor(i * 60 / hz));
+      expect(ticks).toEqual(expected);
+      expect(remainder).toBeCloseTo(0, 9);
+    });
+  }
+
+  test("consistently short frames do not gain simulation time", async () => {
+    const scene = await createSceneHarness();
+    const counters = installFixedStepGameplayStubs(scene);
+    scene.game.loop.rawDelta = 16.6;
+    for (let frame = 1; frame <= 500; frame++) {
+      scene.update(frame * 16.6, 16.6);
+    }
+    expect(counters.playerUpdates).toBe(498);
+    expect(scene.accumulator).toBeCloseTo(0, 9);
+  });
+
+  for (const hz of [59.94, 60.06]) {
+    test(`rounding near ${hz} Hz does not cause repeated skips and catch-ups`, async () => {
+      const { ticks, elapsedMs, total } = await simulateDisplay(hz, 1200);
+      // A slower display occasionally needs two ticks, a faster one occasionally needs zero.
+      expect(ticks.every((count) => hz < 60 ? count >= 1 : count <= 1)).toBeTrue();
+      expect(total).toBe(Math.floor(elapsedMs * 60 / 1000));
+    });
+  }
+});
+
 describe("GameScene input history", () => {
   test("backtick records actions at the simulation rate and clears history on disable", async () => {
     const scene = await createSceneHarness();
