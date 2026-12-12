@@ -117,6 +117,7 @@ const CAMERA_PLAYER_MARGIN_BOTTOM = 20;
 const CAMERA_VERTICAL_VISIBILITY_CATCHUP = 60;
 const ROOM_TRANSITION_DURATION = 0.65;
 const ROOM_TOP_CLIMB_MARGIN = 8;
+const TILE_TEXTURE_KEY = "level-tiles";
 const TILE_EDGE_HEIGHT = Math.max(1, Math.round(WORLD.tile * 0.125));
 const JUMP_THRU_EDGE_HEIGHT = TILE_EDGE_HEIGHT;
 const JUMP_THRU_BODY_HEIGHT = Math.max(1, Math.round(WORLD.tile * 0.1875));
@@ -215,7 +216,6 @@ export class GameScene extends Phaser.Scene {
   private effectsPausedForPause = false;
   private effectsPausedForFreeze = false;
 
-  private tileGfx!: Phaser.GameObjects.Graphics;
   private playerSolidOcclusionMaskGfx!: Phaser.GameObjects.Graphics;
   private playerSolidOcclusionMask!: Phaser.Display.Masks.GeometryMask;
   private debugGfx!: Phaser.GameObjects.Graphics;
@@ -257,14 +257,13 @@ export class GameScene extends Phaser.Scene {
     this.currentRoom = findRoomAtPoint(this.rooms, this.spawnX, this.spawnY) ?? this.rooms[0];
 
     this.computeTileDepths();
-    this.tileGfx = this.add.graphics();
+    this.drawTiles();
     this.playerSolidOcclusionMaskGfx = this.createPlayerSolidOcclusionMaskGraphics();
     this.playerSolidOcclusionMask = this.playerSolidOcclusionMaskGfx.createGeometryMask();
     this.debugGfx = this.add.graphics().setDepth(9);
     this.debugGfx.setVisible(false);
     this.spawnWipe = this.add.graphics().setDepth(20).setScrollFactor(0);
     this.introIris = this.add.graphics().setDepth(30).setScrollFactor(0);
-    this.drawTiles();
     this.lighting = new LightingSystem(this, this.world);
     this.displacement = new DisplacementSystem(this);
 
@@ -703,6 +702,7 @@ export class GameScene extends Phaser.Scene {
     this.refillEmitter?.destroy();
     this.lighting?.destroy();
     this.displacement?.destroy();
+    this.textures.remove(TILE_TEXTURE_KEY);
     for (const refill of this.refills) {
       refill.glow.destroy();
       refill.body.destroy();
@@ -1580,7 +1580,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private drawTiles(): void {
-    const g = this.tileGfx;
+    const g = this.make.graphics({ x: 0, y: 0 }, false);
     const cols = this.world.cols;
     const rows = this.world.rows;
 
@@ -1628,6 +1628,12 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
+    // Bake the opaque rectangles once. Leave the translucent spike outlines
+    // on the live graphics renderer so their rasterization stays unchanged.
+    g.generateTexture(TILE_TEXTURE_KEY, cols * WORLD.tile, rows * WORLD.tile);
+    this.add.image(0, 0, TILE_TEXTURE_KEY).setOrigin(0, 0);
+    g.clear();
+    this.add.existing(g);
     for (const spike of this.world.spikes) {
       const triangles = spikeTriangles(spike);
       for (const tri of triangles) {
