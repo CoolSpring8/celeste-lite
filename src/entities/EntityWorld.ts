@@ -1,4 +1,4 @@
-import { SPIKE_HITBOX_THICKNESS, SPIKE_RENDER_HEIGHT, WORLD } from "../constants";
+import { SPIKE_RENDER_HEIGHT, WORLD } from "../constants";
 import { SolidGrid, TILE_EMPTY, TILE_JUMP_THROUGH, TILE_SOLID } from "../grid";
 import { CollisionWorld, GroundProbe } from "./CollisionWorld";
 import { Collider } from "./core/Collider";
@@ -24,7 +24,6 @@ const REFILL_RESPAWN_TIME = 2.5;
 const REFILL_BOB_AMPLITUDE = WORLD.tile * 0.1;
 const SPIKE_SIZE = WORLD.tile;
 const SPIKE_HEIGHT = SPIKE_RENDER_HEIGHT;
-const SPIKE_EPSILON = 0.0001;
 
 type CollisionTarget = Entity | Collider | Aabb;
 
@@ -269,18 +268,19 @@ export class EntityWorld implements SolidGrid, CollisionWorld {
 
   collidesWithSpike(hurtbox: Aabb, vx = 0, vy = 0): SpikeHazardEntity | null {
     for (const spike of this.spikes) {
-      if (this.isSafeFromSpike(spike, vx, vy)) {
+      if (!spike.collidable || this.isSafeFromSpike(spike, vx, vy)) {
         continue;
       }
       if (!spike.collider?.collidesRect(hurtbox)) {
         continue;
       }
 
-      const probe = this.spikeProbeBounds(hurtbox, spike.dir);
-      const danger = this.spikeDangerBounds(spike);
-      if (this.overlapAabb(probe, danger)) {
-        return spike;
+      // Only upward spikes allow the hurtbox to hang below their base.
+      // A 4 px fall can skip the entire 3 px danger band in one update.
+      if (spike.dir === "up" && hurtbox.y + hurtbox.h > spike.collider.absoluteBottom) {
+        continue;
       }
+      return spike;
     }
 
     return null;
@@ -447,52 +447,17 @@ export class EntityWorld implements SolidGrid, CollisionWorld {
     return this.data[row * this.cols + col];
   }
 
-  private spikeDangerBounds(spike: SpikeHazardEntity): Aabb {
-    const h = Math.min(SPIKE_HEIGHT, WORLD.tile);
-    const thickness = Math.min(SPIKE_HITBOX_THICKNESS, h);
-    switch (spike.dir) {
-      case "up":
-        return { x: spike.x, y: spike.y + WORLD.tile - thickness, w: WORLD.tile, h: thickness };
-      case "down":
-        return { x: spike.x, y: spike.y, w: WORLD.tile, h: thickness };
-      case "left":
-        return {
-          x: spike.x + WORLD.tile - thickness,
-          y: spike.y,
-          w: thickness,
-          h: WORLD.tile,
-        };
-      case "right":
-      default:
-        return { x: spike.x, y: spike.y, w: thickness, h: WORLD.tile };
-    }
-  }
-
-  private spikeProbeBounds(hurtbox: Aabb, dir: SpikeDirection): Aabb {
-    switch (dir) {
-      case "up":
-        return { x: hurtbox.x, y: hurtbox.y + hurtbox.h - 1, w: hurtbox.w, h: 1 };
-      case "down":
-        return { x: hurtbox.x, y: hurtbox.y, w: hurtbox.w, h: 1 };
-      case "left":
-        return { x: hurtbox.x, y: hurtbox.y, w: 1, h: hurtbox.h };
-      case "right":
-      default:
-        return { x: hurtbox.x + hurtbox.w - 1, y: hurtbox.y, w: 1, h: hurtbox.h };
-    }
-  }
-
   private isSafeFromSpike(spike: SpikeHazardEntity, vx: number, vy: number): boolean {
     switch (spike.dir) {
       case "up":
-        return vy < -SPIKE_EPSILON;
+        return vy < 0;
       case "down":
-        return vy > SPIKE_EPSILON;
+        return vy > 0;
       case "left":
-        return vx < -SPIKE_EPSILON;
+        return vx < 0;
       case "right":
       default:
-        return vx > SPIKE_EPSILON;
+        return vx > 0;
     }
   }
 

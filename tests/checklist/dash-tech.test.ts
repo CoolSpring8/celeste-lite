@@ -442,32 +442,26 @@ describe("Checklist dash tech", () => {
     expect(wallbounce.snapshot.vy).toBeCloseTo(-160, 5);
   });
 
-  test("spiked wallbounce is survivable when the wallbounce moves away from the spikes", () => {
-    const specs: LevelEntitySpec[] = [];
-    withFloor(specs, 20);
-    for (let row = 10; row <= 20; row++) {
-      specs.push({ kind: "solidTile", col: 15, row });
-      specs.push({ kind: "spike", col: 15, row, dir: "right" });
-    }
+  test("spiked wallbounce needs speed away from the wall on the first frame inside the spikes", () => {
+    const specs: LevelEntitySpec[] = [{ kind: "spike", col: 14, row: 12, dir: "left" }];
+    for (let row = 7; row <= 20; row++) specs.push({ kind: "solidTile", col: 15, row });
     const world = buildWorld(specs);
-    const player = createPlayer(
-      world,
-      15 * WORLD.tile - PLAYER_GEOMETRY.hitboxW * 0.5 - 1,
-      20 * WORLD.tile,
-    );
-
-    stepOnce(player, makeInput());
+    const player = createPlayer(world, 115, 157);
     stepOnce(player, makeInput({ y: -1, dashPressed: true }));
-    stepOnce(player, makeInput({ y: -1 }));
-    stepOnce(player, makeInput({ y: -1 }));
-    stepOnce(player, makeInput({ y: -1 }));
-    stepOnce(player, makeInput({ y: -1 }));
-    stepOnce(player, makeInput({ y: -1 }));
-    const wallbounce = stepOnce(player, makeInput({ x: 1, y: -1, jump: true, jumpPressed: true }));
+    for (let frame = 0; frame < 14; frame++) {
+      stepOnce(player, makeInput({ y: -1 }));
+      expect(world.collidesWithSpike(player.getHurtboxBounds(), player.vx, player.vy)).toBeNull();
+    }
 
-    expect(wallbounce.effects.some((effect) => effect.type === "wall_jump")).toBeTrue();
-    expect(
-      world.collidesWithSpike(player.getHurtboxBounds(), wallbounce.snapshot.vx, wallbounce.snapshot.vy),
-    ).toBeNull();
+    // Dash motion just ended. Drift into the spike row with the attack still active.
+    expect(player.state).toBe("normal");
+    stepOnce(player, makeInput({ x: -1 }));
+    const hurtbox = player.getHurtboxBounds();
+    expect(world.collidesWithSpike(hurtbox, 0, player.vy)).not.toBeNull();
+    expect(world.collidesWithSpike(hurtbox, player.vx, player.vy)).toBeNull();
+    const bounce = stepOnce(player, makeInput({ x: -1, jumpPressed: true }));
+    expect(bounce.snapshot.vx).toBe(-170);
+    expect(bounce.snapshot.vy).toBe(-160);
+    expect(world.collidesWithSpike(player.getHurtboxBounds(), player.vx, player.vy)).toBeNull();
   });
 });

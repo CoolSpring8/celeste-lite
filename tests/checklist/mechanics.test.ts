@@ -32,6 +32,35 @@ describe("Checklist mechanics", () => {
     expect(world.collidesWithSpike(hurtbox, -90, 0)).not.toBeNull();
   });
 
+  test("wall and ceiling spikes check the whole hurtbox, including the side facing a solid", () => {
+    const world = buildWorld([
+      { kind: "spike", col: 9, row: 10, dir: "left" },
+      { kind: "spike", col: 12, row: 10, dir: "right" },
+      { kind: "spike", col: 16, row: 10, dir: "down" },
+    ]);
+    for (const [x, y, vx, vy] of [[70, 80, -1, 0], [98, 80, 1, 0], [128, 76, 0, 1]]) {
+      const hurtbox = { x, y, w: 8, h: 9 };
+      expect(world.collidesWithSpike(hurtbox, vx, vy)).toBeNull();
+      expect(world.collidesWithSpike(hurtbox, 0, 0)).not.toBeNull();
+      expect(world.collidesWithSpike(hurtbox, -vx, -vy)).not.toBeNull();
+    }
+  });
+
+  test("fastfall can clip past up spikes when the hurtbox skips all three danger pixels", () => {
+    const world = buildWorld([{ kind: "spike", col: 10, row: 14, dir: "up" }]);
+    const fall = (startY: number) => {
+      const player = createPlayer(world, 84, startY);
+      step(player, makeInput({ y: 1 }), 27);
+      expect(player.vy).toBe(240);
+      expect(world.collidesWithSpike(player.getHurtboxBounds(), 0, player.vy)).toBeNull();
+      stepOnce(player, makeInput({ y: 1 }));
+      return world.collidesWithSpike(player.getHurtboxBounds(), 0, player.vy);
+    };
+    // Hurtbox bottom moves from 117 to 121, skipping [118,120] entirely.
+    expect(fall(49)).toBeNull();
+    expect(fall(48)).not.toBeNull();
+  });
+
   test("coyote jump remains available for 5 ticks at 60 Hz and expires on the 6th", () => {
     const specs: LevelEntitySpec[] = [];
     withFloor(specs, 20, 0, 9);
