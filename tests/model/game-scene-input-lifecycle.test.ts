@@ -1,5 +1,6 @@
 import { describe, expect, mock, test } from "bun:test";
 import { SIMULATION_DT } from "../../src/constants.ts";
+import { Grid } from "../../src/entities/core/Grid.ts";
 import { DEFAULT_KEY_BINDINGS, normalizeKeyBindings } from "../../src/input/keybindings.ts";
 import { PlayerControls } from "../../src/input/PlayerControls.ts";
 import { buildLevelFromBlueprints, parseLevel } from "../../src/level.ts";
@@ -315,6 +316,28 @@ describe("GameScene frame pacing", () => {
     expect(inputs[0].jumpPressBufferTime).toBeGreaterThan(0);
     expect(inputs[0].jumpPressBufferTime).toBeLessThan(0.08);
     expect(scene.accumulator).toBeCloseTo(0, 9);
+  });
+});
+
+describe("GameScene debug overlay", () => {
+  test("draws only nearby grid cells, including outlines touching the view edges", async () => {
+    const scene = await createSceneHarness();
+    const grid = new Grid(10, 10, 8, 8, 100, 40);
+    for (const [col, row] of [[1, 3], [2, 2], [3, 3], [5, 5], [4, 6]]) {
+      grid.setCell(col, row, true);
+    }
+    const rects: number[][] = [];
+    scene.debugGfx = {
+      lineStyle() {},
+      strokeRect(...rect: number[]) { rects.push(rect); },
+    };
+    Object.assign(scene.cameras.main, { scrollX: 124, scrollY: 64, width: 16, height: 16 });
+    scene.drawDebugGrid(grid, 3);
+    expect(rects).toEqual([
+      [116, 56, 8, 3],
+      [124, 64, 8, 3],
+      [140, 80, 8, 3],
+    ]);
   });
 });
 

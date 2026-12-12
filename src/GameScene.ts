@@ -1933,20 +1933,29 @@ export class GameScene extends Phaser.Scene {
   }
 
   private drawDebugGrid(grid: Grid, debugCellHeight: number): void {
-    for (let row = 0; row < grid.cellsY; row++) {
-      for (let col = 0; col < grid.cellsX; col++) {
+    const camera = this.cameras.main;
+    const x = grid.absoluteLeft;
+    const y = grid.absoluteTop;
+    const left = camera.scrollX - x;
+    const top = camera.scrollY - y;
+    // Include one extra cell for strokes, camera rounding and shake at the edges.
+    const firstCol = Math.max(0, Math.floor(left / grid.cellWidth) - 1);
+    const firstRow = Math.max(0, Math.floor(top / grid.cellHeight) - 1);
+    const endCol = Math.min(grid.cellsX, Math.ceil((left + camera.width) / grid.cellWidth) + 1);
+    const endRow = Math.min(grid.cellsY, Math.ceil((top + camera.height) / grid.cellHeight) + 1);
+
+    this.debugGfx.lineStyle(1, DEBUG_HITBOX_COLOR, 1);
+    for (let row = firstRow; row < endRow; row++) {
+      for (let col = firstCol; col < endCol; col++) {
         if (!grid.getCell(col, row)) {
           continue;
         }
 
-        this.drawDebugBounds(
-          {
-            x: grid.absoluteLeft + col * grid.cellWidth,
-            y: grid.absoluteTop + row * grid.cellHeight,
-            w: grid.cellWidth,
-            h: debugCellHeight,
-          },
-          DEBUG_HITBOX_COLOR,
+        this.debugGfx.strokeRect(
+          x + col * grid.cellWidth,
+          y + row * grid.cellHeight,
+          grid.cellWidth,
+          debugCellHeight,
         );
       }
     }
