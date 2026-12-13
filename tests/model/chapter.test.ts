@@ -1,11 +1,26 @@
 import { describe, expect, test } from "bun:test";
-import { buildChapter, chapterBlueprints, LANTERN_X, STATION_ROOMS, SUMMIT } from "../../src/chapter/rooms.ts";
+import {
+  buildChapter,
+  chapterBlueprints,
+  LANTERN_X,
+  STATION_ROOMS,
+  SUMMIT,
+} from "../../src/chapter/rooms.ts";
 import { findAdjacentRoom, type LevelRoom } from "../../src/level.ts";
 import { Player } from "../../src/player/Player.ts";
 import { createSceneHarness, keyDown, keyUp, runFrames } from "../support/game-scene.ts";
-import { ROOM_ROUTES, routeFrames } from "../support/lantern-route.ts";
+import { ChapterProgress } from "../../src/chapter/progress.ts";
+import { climbFrames, ROOM_ROUTES, routeFrames } from "../support/lantern-route.ts";
 
-const keys = { L: "ArrowLeft", R: "ArrowRight", U: "ArrowUp", D: "ArrowDown", J: "KeyJ", X: "KeyK", G: "KeyZ" };
+const keys = {
+  L: "ArrowLeft",
+  R: "ArrowRight",
+  U: "ArrowUp",
+  D: "ArrowDown",
+  J: "KeyJ",
+  X: "KeyK",
+  G: "KeyZ",
+};
 const station = buildChapter();
 
 async function walk(room: LevelRoom, instructions: string, start = room.checkpoint!) {
@@ -13,10 +28,15 @@ async function walk(room: LevelRoom, instructions: string, start = room.checkpoi
   Object.assign(scene, station, {
     currentRoom: room,
     player: new Player(start.x, start.y, station.world),
-    spawnX: start.x, spawnY: start.y,
+    spawnX: start.x,
+    spawnY: start.y,
     refillEmitter: { pause() {}, resume() {}, setParticleTint() {}, emitParticleAt() {} },
-    beginSpikeDeathRespawn() { throw Error("Hit a spike in " + room.id); },
-    beginBottomFalloutRespawn() { throw Error("Fell in " + room.id); },
+    beginSpikeDeathRespawn() {
+      throw Error("Hit a spike in " + room.id);
+    },
+    beginBottomFalloutRespawn() {
+      throw Error("Fell in " + room.id);
+    },
   });
   delete scene.updateRoomTransition;
   scene.world.resetTransientState();
@@ -42,18 +62,31 @@ async function walk(room: LevelRoom, instructions: string, start = room.checkpoi
 describe("The Summit Lantern", () => {
   test("room data is rectangular, with a grounded checkpoint and matching exits", () => {
     const plans = chapterBlueprints();
-    expect(station.rooms.map(room => room.id)).toEqual(Object.keys(ROOM_ROUTES));
+    expect(station.rooms.map((room) => room.id)).toEqual(Object.keys(ROOM_ROUTES));
     for (const [i, room] of station.rooms.entries()) {
       const design = STATION_ROOMS[i];
       const { x, y } = room.bounds;
       expect(plans[i].rows).toHaveLength(design.height);
-      expect(plans[i].rows.every(row => row.length === design.width)).toBe(true);
-      expect(room.checkpoint).toEqual({ x: x + design.spawn[0]*8 + 4, y: y + design.spawn[1]*8 });
+      expect(plans[i].rows.every((row) => row.length === design.width)).toBe(true);
+      const supports = { "^": [0, 1], v: [0, -1], "<": [1, 0], ">": [-1, 0] };
+      for (const [sx, sy, count, dir = "^"] of design.spikes ?? []) {
+        const [dx, dy] = supports[dir];
+        for (let offset = 0; offset < count; offset++) {
+          const col = sx + Math.abs(dy) * offset;
+          const row = sy + Math.abs(dx) * offset;
+          expect(plans[i].rows[row][col]).toBe(dir);
+          expect(plans[i].rows[row + dy][col + dx]).toBe("X");
+        }
+      }
+      for (const [cx, cy, charges] of design.crystals ?? []) {
+        expect(plans[i].rows[cy][cx]).toBe(String(charges));
+      }
+      expect(room.checkpoint).toEqual({ x: x + design.spawn[0] * 8 + 4, y: y + design.spawn[1] * 8 });
       const p = new Player(room.checkpoint!.x, room.checkpoint!.y, station.world).getSnapshot();
       expect(station.world.probeGround(p.left, p.top, p.hitboxW, p.hitboxH).onGround).toBeTrue();
       if (design === SUMMIT) continue;
       const exit = design.shaft ? "up" : "right";
-      expect(findAdjacentRoom(station.rooms, room, exit)?.id).toBe(STATION_ROOMS[i+1].id);
+      expect(findAdjacentRoom(station.rooms, room, exit)?.id).toBe(STATION_ROOMS[i + 1].id);
     }
   });
 
@@ -65,9 +98,9 @@ describe("The Summit Lantern", () => {
         expect(scene.player.onGround).toBeTrue();
         return;
       }
-      expect(scene.roomTransition?.to.id).toBe(station.rooms[i+1].id);
+      expect(scene.roomTransition?.to.id).toBe(station.rooms[i + 1].id);
       runFrames(scene, 40);
-      const next = station.rooms[i+1];
+      const next = station.rooms[i + 1];
       expect(scene.currentRoom.id).toBe(next.id);
       expect({ x: scene.spawnX, y: scene.spawnY }).toEqual(next.checkpoint);
       const { left, top, hitboxW, hitboxH } = scene.player.getSnapshot();
@@ -77,15 +110,99 @@ describe("The Summit Lantern", () => {
     });
   }
 
+  test("walks from the opening reveal to the lit lantern without a retry or repositioning", async () => {
+    const scene = await createSceneHarness();
+    const level = buildChapter();
+    let gems = 0;
+    const progress = new ChapterProgress(null);
+    Object.assign(scene, level, {
+      player: new Player(level.spawnX, level.spawnY, level.world),
+      progress,
+      currentRoom: level.rooms[0],
+      refillEmitter: {
+        pause() {},
+        resume() {},
+        setParticleTint() {},
+        emitParticleAt() {
+          gems++;
+        },
+      },
+      beginSpikeDeathRespawn() {
+        throw Error("Spike in " + scene.currentRoom.id);
+      },
+      beginBottomFalloutRespawn() {
+        throw Error("Fall in " + scene.currentRoom.id);
+      },
+      renderIntroIris() {},
+    });
+    scene.playerView.resetDeathRespawn = () => {};
+    scene.cameras.main = {
+      width: 320,
+      height: 180,
+      setScroll(x: number, y: number) {
+        this.scrollX = x;
+        this.scrollY = y;
+      },
+    };
+    delete scene.updateCamera;
+    delete scene.projectCamera;
+    delete scene.updateRoomTransition;
+    scene.spawnInitialPlayer();
+    runFrames(scene, 100);
+    let previous = "";
+    const visits = new Set<string>();
+    for (const held of climbFrames()) {
+      for (const [button, code] of Object.entries(keys)) {
+        if (previous.includes(button) === held.includes(button)) continue;
+        if (held.includes(button)) scene.onKeyDown(keyDown(code));
+        else scene.onKeyUp(keyUp(code));
+      }
+      previous = held;
+      runFrames(scene, 1);
+      visits.add(scene.currentRoom.id);
+      if (!scene.roomTransition) {
+        const { scrollX, scrollY } = scene.cameras.main;
+        const { x, y, w, h } = scene.currentRoom.bounds;
+        expect(scrollX >= x - 5 && scrollX + 320 <= x + w + 5).toBeTrue();
+        expect(scrollY >= y - 5 && scrollY + 180 <= y + h + 5).toBeTrue();
+      }
+    }
+    expect([...visits]).toEqual(level.rooms.map((room) => room.id));
+    expect(gems).toBe(9);
+    expect(progress.lit).toBeTrue();
+    expect(scene.signalTime).toBe(0);
+    // A lingering jump or movement press must not immediately start a replay.
+    scene.onKeyDown(keyDown("KeyJ"));
+    runFrames(scene, 180);
+    expect(scene.player.getSnapshot()).toMatchObject({ state: "normal", onGround: true, vx: 0 });
+    expect(scene.signalTime).toBeCloseTo(3, 5);
+    let restarted = false;
+    scene.scene = {
+      restart() {
+        restarted = true;
+      },
+    };
+    scene.onKeyDown(keyDown("Enter"));
+    runFrames(scene, 1);
+    expect(restarted).toBeTrue();
+  });
+
   test("both viaduct lines meet at the doorway with the same speed and dash", async () => {
-    const room = station.rooms.find(room => room.id === "viaduct")!;
+    const room = station.rooms.find((room) => room.id === "viaduct")!;
     const { x, y } = room.bounds;
     for (const [sequence, ticks] of [
       ["R69 RJ20 R15 RJ13 RXU6 R88", 158],
       ["R14 RDX12 RJ17 RXU7 R95", 107],
     ] as const) {
       const { frames } = await walk(room, sequence, { x: x + 32, y: y + 104 });
-      expect(frames[ticks]).toMatchObject({ x: x + 278, y: y + 88, vx: 90, vy: 0, onGround: true, dashesLeft: 1 });
+      expect(frames[ticks]).toMatchObject({
+        x: x + 278,
+        y: y + 88,
+        vx: 90,
+        vy: 0,
+        onGround: true,
+        dashesLeft: 1,
+      });
     }
   });
 });

@@ -29,3 +29,43 @@ export function* routeFrames(sequence: string): Generator<string> {
     for (let i = 0; i < Number(match[2]); i++) yield match[1];
   }
 }
+
+// Entries are physically different from retry points. Reuse the same jumps,
+// varying only the initial approach and releasing the controls at each pan.
+// Times are fixed, so a late exit cannot silently adjust the following run.
+const entrances: Record<string, [approach: number, exit: number]> = {
+  departure: [29, 161],
+  dynamo: [37, 222],
+  weights: [46, 248],
+  winding: [38, 298],
+  charts: [8, 282],
+  meridian: [44, 224],
+  viaduct: [85, 200],
+  telegraph: [39, 265],
+  grove: [30, 301],
+  canopy: [20, 126],
+  gorge: [75, 245],
+  drain: [32, 271],
+  cables: [28, 284],
+  lens: [8, 171],
+  rime: [73, 269],
+  saddle: [40, 250],
+  spire: [47, 261],
+  "lantern-walk": [51, 115],
+  beacon: [24, 130],
+};
+
+export function* climbFrames(): Generator<string> {
+  let first = true;
+  for (const [id, [approach, exit]] of Object.entries(entrances)) {
+    yield* routeFrames(first ? "1" : "88");
+    first = false;
+    const sequence = ROOM_ROUTES[id].replace(/\d+/, String(approach));
+    let remaining = exit;
+    for (const input of routeFrames(sequence)) {
+      yield input;
+      if (--remaining === 0) break;
+    }
+    if (remaining > 0) throw Error("Short input trace for " + id);
+  }
+}
