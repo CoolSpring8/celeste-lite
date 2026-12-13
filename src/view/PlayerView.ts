@@ -5,9 +5,9 @@ import type { PlayerIntroStateSnapshot } from "../player/intro";
 import { addFloat, divFloat, mulFloat, subFloat } from "../player/math";
 import { PlayerEffect, PlayerSnapshot, PlayerSweatState } from "../player/types";
 import { sampleDeathEffect } from "./deathEffect";
+import { playerInk, stanceFor, type StanceName } from "./playerArt";
 import { SQRT11_GLYPHS, type PixelRun, type Sqrt11Pose } from "./playerGlyph";
 import {
-  rasterizeHair,
   resolveHairLayout,
   snapHairChain,
   stepHairChain,
@@ -22,10 +22,8 @@ interface Afterimage {
 
 interface GlyphSprite {
   container: Phaser.GameObjects.Container;
-  body: Phaser.GameObjects.Image;
-  staticHair: Phaser.GameObjects.Image;
+  ink: Phaser.GameObjects.Graphics;
   sweat: Phaser.GameObjects.Image;
-  hook: Phaser.GameObjects.Graphics;
 }
 
 interface DeathFlashState {
@@ -221,6 +219,7 @@ export class PlayerView {
   private dashParticleTimer = 0;
   private dashSlashTimer = 0;
   private wallDustTimer = 0;
+  private wasClimbing = false;
   private dashTrailColor: number = COLORS.playerOneDash;
   private dashDirX = 1;
   private dashDirY = 0;
@@ -241,7 +240,6 @@ export class PlayerView {
   constructor(scene: Phaser.Scene) {
     this.scene = scene;
     this.ensurePixelTexture();
-    this.ensureGlyphTextures();
     this.ensureSweatTextures();
 
     this.playerSprite = this.createGlyphSprite(5);
@@ -281,7 +279,8 @@ export class PlayerView {
       .setVisible(false);
 
     this.dashEmitter = this.scene.add.particles(0, 0, "pixel", {
-      speed: { min: PLAYER_VISUALS.dashParticleSpeedMin, max: PLAYER_VISUALS.dashParticleSpeedMax },
+      speedX: 0,
+      speedY: 0,
       lifespan: {
         min: PLAYER_VISUALS.dashParticleLifeMinMs,
         max: PLAYER_VISUALS.dashParticleLifeMaxMs,
@@ -297,13 +296,14 @@ export class PlayerView {
     this.dashEmitter.setDepth(4);
 
     this.wallEmitter = this.scene.add.particles(0, 0, "pixel", {
-      speed: { min: PLAYER_VISUALS.dustSpeedMin, max: PLAYER_VISUALS.dustSpeedMax },
+      speedX: 0,
+      speedY: 0,
       lifespan: { min: PLAYER_VISUALS.dustLifeMinMs, max: PLAYER_VISUALS.dustLifeMaxMs },
       quantity: 0,
       scale: { start: 1, end: 0.1 },
       alpha: 0.7,
       tint: COLORS.dust,
-      gravityY: PLAYER_VISUALS.dustGravityY,
+      gravityY: 36,
       emitting: false,
     });
     this.wallEmitter.setDepth(2);
@@ -337,14 +337,8 @@ export class PlayerView {
 
   setDynamicHairEnabled(enabled: boolean): void {
     this.dynamicHairEnabled = enabled;
-    if (enabled) return;
-
-    this.hairPoints = [];
-    // Existing trails are frozen while the options menu is open.
-    for (const { sprite } of this.afterimages) {
-      sprite.hook.setVisible(false);
-      sprite.staticHair.setVisible(true);
-    }
+    // An existing trail is a snapshot of the frame before the toggle.
+    if (!enabled) this.hairPoints = [];
   }
 
   setSolidOcclusionMask(mask: Phaser.Display.Masks.GeometryMask): void {
@@ -411,6 +405,7 @@ export class PlayerView {
       this.resolveBodyColor(snapshot),
       this.resolveHairColor(snapshot),
       snapshot.sweatState,
+      stanceFor(snapshot, this.hairTime),
     );
   }
 
@@ -583,6 +578,11 @@ export class PlayerView {
   }
 
   private updateTrail(snapshot: PlayerSnapshot, dt: number): void {
+    const climbing = snapshot.state === "climb";
+    if (climbing && !this.wasClimbing) {
+      this.emitWallDust(snapshot, snapshot.facing, 3, snapshot.top + 3);
+    }
+    this.wasClimbing = climbing;
     if (snapshot.wallDustDir !== 0) {
       this.wallDustTimer -= dt;
       if (this.wallDustTimer <= 0) {
@@ -593,6 +593,14 @@ export class PlayerView {
           PLAYER_VISUALS.wallSlideDustCount,
         );
       }
+    } else if (climbing && snapshot.vy < 0) {
+      this.wallDustTimer -= dt;
+      if (this.wallDustTimer <= 0) {
+        this.emitWallDust(snapshot, snapshot.facing, 1, snapshot.top + 3);
+        this.wallDustTimer = 0.12;
+      }
+    } else {
+      this.wallDustTimer = 0;
     }
 
     const dashActive = this.isDashActive(snapshot);
@@ -606,15 +614,7 @@ export class PlayerView {
     if (this.dashParticleTimer <= 0) {
       this.dashParticleTimer = PLAYER_VISUALS.dashParticleInterval;
 
-      const cx = snapshot.centerX;
-      const cy = snapshot.centerY;
-      const baseSpeed = 45;
-      const spread = 35;
-      const xBias = this.dashDirX * baseSpeed;
-      const yBias = this.dashDirY * baseSpeed;
-      this.dashEmitter.speedX = { min: xBias - spread, max: xBias + spread };
-      this.dashEmitter.speedY = { min: yBias - spread, max: yBias + spread };
-      this.dashEmitter.emitParticleAt(cx, cy, PLAYER_VISUALS.dashParticleCount);
+      this.emitDashParticles(snapshot, PLAYER_VISUALS.dashParticleCount, 45, 35);
     }
   }
 
@@ -953,27 +953,40 @@ export class PlayerView {
   }
 
   private emitJumpDust(snapshot: PlayerSnapshot, count: number): void {
-    this.emitLandDust(snapshot, count);
+    this.emitFloorDust(snapshot, count, 0.72);
   }
 
   private emitLandDust(snapshot: PlayerSnapshot, count: number): void {
-    const px = snapshot.centerX;
-    const py = snapshot.bottom;
-    this.wallEmitter.emitParticleAt(px, py, count);
+    this.emitFloorDust(snapshot, count, 1);
+  }
+
+  private emitFloorDust(snapshot: PlayerSnapshot, count: number, strength: number): void {
+    for (let i = 0; i < count; i++) {
+      const dir = i % 2 === 0 ? -1 : 1;
+      const grain = this.wallEmitter.emitParticleAt(snapshot.centerX + 3 * dir, snapshot.bottom - 1, 1);
+      if (!grain) continue;
+      grain.velocityX = dir * strength * (12 + Math.random() * 18);
+      grain.velocityY = -strength * (5 + Math.random() * 14);
+    }
   }
 
   private emitWallJumpDust(snapshot: PlayerSnapshot, wallDir: number, count: number): void {
-    const dir = wallDir === 0 ? snapshot.facing : wallDir;
-    const px = dir < 0 ? snapshot.left - 1 : snapshot.right + 1;
-    const py = snapshot.centerY;
-    this.wallEmitter.emitParticleAt(px, py, count);
+    this.emitWallDust(snapshot, wallDir, count, snapshot.centerY);
   }
 
   private emitWallSlideDust(snapshot: PlayerSnapshot, wallDir: number, count: number): void {
-    const dir = wallDir === 0 ? snapshot.facing : wallDir;
-    const px = dir < 0 ? snapshot.left - 1 : snapshot.right + 1;
-    const py = snapshot.bottom - 2;
-    this.wallEmitter.emitParticleAt(px, py, count);
+    this.emitWallDust(snapshot, wallDir, count, snapshot.bottom - 2);
+  }
+
+  private emitWallDust(snapshot: PlayerSnapshot, wallDir: number, count: number, y: number): void {
+    const dir = wallDir || snapshot.facing;
+    const x = dir < 0 ? snapshot.left : snapshot.right - 1;
+    for (let i = 0; i < count; i++) {
+      const grain = this.wallEmitter.emitParticleAt(x, y, 1);
+      if (!grain) continue;
+      grain.velocityX = -dir * (4 + Math.random() * 12);
+      grain.velocityY = Math.random() * 14 - 4;
+    }
   }
 
   private resolveBodyColor(snapshot: PlayerSnapshot): number {
@@ -988,7 +1001,7 @@ export class PlayerView {
 
   private isTiredFlashVisible(): boolean {
     const intervalMs = PLAYER_VISUALS.tiredFlashInterval * 1000;
-    return Math.floor(this.scene.time.now / intervalMs) % 2 === 1;
+    return Math.floor(this.hairTime * 1000 / intervalMs) % 2 === 1;
   }
 
   private captureDashVisuals(snapshot: PlayerSnapshot, effect: PlayerEffect): void {
@@ -1000,25 +1013,21 @@ export class PlayerView {
     const len = Math.hypot(dx, dy);
     this.dashDirX = len > 0.0001 ? dx / len : snapshot.facing;
     this.dashDirY = len > 0.0001 ? dy / len : 0;
-
-    const baseSpeed = 70;
-    const spread = 55;
-    const xBias = this.dashDirX * baseSpeed;
-    const yBias = this.dashDirY * baseSpeed;
-    this.dashEmitter.speedX = { min: xBias - spread, max: xBias + spread };
-    this.dashEmitter.speedY = { min: yBias - spread, max: yBias + spread };
   }
 
   private emitDashCommitBurst(snapshot: PlayerSnapshot): void {
-    const cx = snapshot.centerX;
-    const cy = snapshot.centerY;
-    const baseSpeed = 120;
-    const spread = 45;
-    const xBias = this.dashDirX * baseSpeed;
-    const yBias = this.dashDirY * baseSpeed;
-    this.dashEmitter.speedX = { min: xBias - spread, max: xBias + spread };
-    this.dashEmitter.speedY = { min: yBias - spread, max: yBias + spread };
-    this.dashEmitter.emitParticleAt(cx, cy, 2);
+    this.emitDashParticles(snapshot, 2, 120, 45);
+  }
+
+  private emitDashParticles(snapshot: PlayerSnapshot, count: number, speed: number, spread: number): void {
+    // Setting a range on the emitter after creation doesn't change an active
+    // Phaser EmitterOp. Assign each spark its own velocity along the committed aim.
+    for (let i = 0; i < count; i++) {
+      const spark = this.dashEmitter.emitParticleAt(snapshot.centerX, snapshot.centerY, 1);
+      if (!spark) continue;
+      spark.velocityX = this.dashDirX * speed + (Math.random() * 2 - 1) * spread;
+      spark.velocityY = this.dashDirY * speed + (Math.random() * 2 - 1) * spread;
+    }
   }
 
   private emitDeathBurst(snapshot: PlayerSnapshot, cx = snapshot.centerX, cy = snapshot.centerY): void {
@@ -1133,29 +1142,6 @@ export class PlayerView {
     }
   }
 
-  private ensureGlyphTextures(): void {
-    for (const pose of Object.keys(SQRT11_GLYPHS) as Sqrt11Pose[]) {
-      const glyph = SQRT11_GLYPHS[pose];
-      this.ensureGlyphTexture(pose, "body", glyph.bodyRows);
-      this.ensureGlyphTexture(pose, "hair", glyph.hairRows);
-    }
-  }
-
-  private ensureGlyphTexture(
-    pose: Sqrt11Pose,
-    layer: "body" | "hair",
-    rows: readonly (readonly PixelRun[])[],
-  ): void {
-    const key = this.glyphTextureKey(pose, layer);
-    if (this.scene.textures.exists(key)) return;
-
-    const glyph = SQRT11_GLYPHS[pose];
-    const g = this.scene.add.graphics();
-    this.drawGlyphRows(g, rows, 0, 0, 1, 1, 0xffffff, 1);
-    g.generateTexture(key, glyph.width, glyph.height);
-    g.destroy();
-  }
-
   private ensureSweatTexture(state: PlayerSweatState, frame: number): void {
     const key = this.sweatTextureKey(state, frame);
     if (this.scene.textures.exists(key)) return;
@@ -1168,26 +1154,22 @@ export class PlayerView {
   }
 
   private createGlyphSprite(depth: number): GlyphSprite {
-    const body = this.scene.add.image(0, 0, this.glyphTextureKey("idle", "body")).setOrigin(0.5, 1);
-    const staticHair = this.scene.add.image(0, 0, this.glyphTextureKey("idle", "hair")).setOrigin(0.5, 1);
+    const ink = this.scene.add.graphics();
     const sweat = this.scene.add
       .image(0, 0, this.sweatTextureKey("idle", 0))
       .setOrigin(0.5, 1)
       .setTint(COLORS.dust)
       .setVisible(false);
-    const hook = this.scene.add.graphics();
     const container = this.scene.add
-      .container(0, 0, [hook, body, staticHair, sweat])
+      .container(0, 0, [ink, sweat])
       .setDepth(depth);
 
-    return { container, body, staticHair, sweat, hook };
+    return { container, ink, sweat };
   }
 
   private destroyGlyphSprite(sprite: GlyphSprite): void {
-    sprite.body.destroy();
-    sprite.staticHair.destroy();
+    sprite.ink.destroy();
     sprite.sweat.destroy();
-    sprite.hook.destroy();
     sprite.container.destroy();
   }
 
@@ -1214,32 +1196,31 @@ export class PlayerView {
     bodyColor: number,
     hairColor: number,
     sweatState: PlayerSweatState = "idle",
+    stance: StanceName = pose === "duck" ? "duck" : "idle",
   ): void {
-    sprite.container.setPosition(x, y);
-    this.setGlyphSpritePose(sprite, pose, w, h);
-    this.setGlyphSpriteFacing(sprite, this.facing);
-    this.setGlyphSpriteColors(sprite, bodyColor, hairColor);
+    const { container, ink, sweat } = sprite;
+    const glyph = SQRT11_GLYPHS[pose];
+    const ghost = sprite !== this.playerSprite && sprite !== this.respawnSprite;
+    container.setPosition(x, y);
+    // Scale the pixel layout around the feet, keeping the outline one pixel
+    // wide even during a rapid squash. Trail drawings stay frozen in place.
+    ink.clear().setScale(1 / container.scaleX, 1 / container.scaleY);
+    const runs = playerInk({
+      pose,
+      stance: ghost && pose !== "duck" ? "dash" : stance,
+      facing: this.facing,
+      points: this.dynamicHairEnabled ? this.hairPoints : null,
+      hair: hairColor,
+      body: bodyColor,
+      scaleX: container.scaleX * w / glyph.width,
+      scaleY: container.scaleY * h / glyph.height,
+      ghost,
+    });
+    for (const run of runs) {
+      ink.fillStyle(run.color).fillRect(run.x, run.y, run.width, 1);
+    }
     this.setGlyphSweatState(sprite, sweatState);
-    this.drawGlyphHair(sprite, pose, hairColor);
-  }
-
-  private setGlyphSpritePose(sprite: GlyphSprite, pose: Sqrt11Pose, w: number, h: number): void {
-    sprite.body.setTexture(this.glyphTextureKey(pose, "body")).setDisplaySize(w, h);
-    sprite.staticHair.setTexture(this.glyphTextureKey(pose, "hair")).setDisplaySize(w, h);
-    sprite.sweat.setDisplaySize(w, h);
-  }
-
-  private setGlyphSpriteColors(sprite: GlyphSprite, bodyColor: number, hairColor: number): void {
-    sprite.body.setTint(bodyColor);
-    sprite.staticHair.setTint(hairColor);
-    sprite.sweat.setTint(COLORS.dust);
-  }
-
-  private setGlyphSpriteFacing(sprite: GlyphSprite, facing: PlayerSnapshot["facing"]): void {
-    const flipped = facing < 0;
-    sprite.body.setFlipX(flipped);
-    sprite.staticHair.setFlipX(flipped);
-    sprite.sweat.setFlipX(flipped);
+    sweat.setDisplaySize(w, h).setFlipX(this.facing < 0).setY(-3);
   }
 
   private setGlyphSweatState(sprite: GlyphSprite, sweatState: PlayerSweatState): void {
@@ -1256,25 +1237,7 @@ export class PlayerView {
       return 0;
     }
 
-    return Math.floor(this.scene.time.now / SWEAT_ANIMATION_INTERVAL_MS) % glyph.frames.length;
-  }
-
-  private drawGlyphHair(sprite: GlyphSprite, pose: Sqrt11Pose, color: number): void {
-    sprite.staticHair.setVisible(!this.dynamicHairEnabled);
-    sprite.hook.setVisible(this.dynamicHairEnabled);
-    if (!this.dynamicHairEnabled) return;
-
-    // Each afterimage keeps its own drawing in local pixels. Cancel the
-    // container scale so the pixel rows aren't stretched apart on jumps.
-    const { scaleX, scaleY } = sprite.container;
-    sprite.hook.clear().fillStyle(color).setScale(1 / scaleX, 1 / scaleY);
-    for (const run of rasterizeHair(this.hairPoints, pose, this.facing, scaleX, scaleY)) {
-      sprite.hook.fillRect(run.left, run.y, run.right - run.left + 1, 1);
-    }
-  }
-
-  private glyphTextureKey(pose: Sqrt11Pose, layer: "body" | "hair"): string {
-    return `sqrt11-${pose}-${layer}`;
+    return Math.floor(this.hairTime * 1000 / SWEAT_ANIMATION_INTERVAL_MS) % glyph.frames.length;
   }
 
   private sweatTextureKey(state: PlayerSweatState, frame: number): string {

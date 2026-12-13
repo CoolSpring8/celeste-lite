@@ -35,6 +35,32 @@ async function dashScene() {
 }
 
 describe("dash slash", () => {
+  test("sparks follow committed aim and contact dust travels away from the surface", async () => {
+    const { scene, view } = await dashScene();
+    const grains: { x: number; y: number; velocityX: number; velocityY: number }[] = [];
+    const emit = (x: number, y: number) => {
+      const grain = { x, y, velocityX: 0, velocityY: 0 };
+      grains.push(grain);
+      return grain;
+    };
+    view.dashEmitter.emitParticleAt = emit;
+    view.wallEmitter = { emitParticleAt: emit };
+    scene.onKeyDown(keyDown("KeyK"));
+    runFrames(scene, 1);
+    scene.onKeyDown(keyDown("ArrowUp"));
+    runFrames(scene, 4);
+    expect(grains).toHaveLength(2);
+    expect(grains.every((g) => g.velocityY < -70 && Math.abs(g.velocityX) <= 45)).toBeTrue();
+    grains.length = 0;
+    const snapshot = scene.player.getSnapshot();
+    view.emitLandDust(snapshot, 8);
+    expect(grains.filter((g) => g.velocityX < 0)).toHaveLength(4);
+    expect(grains.every((g) => g.velocityY < 0)).toBeTrue();
+    grains.length = 0;
+    view.emitWallJumpDust(snapshot, 1, 4);
+    expect(grains.every((g) => g.x === snapshot.right - 1 && g.velocityX < 0)).toBeTrue();
+  });
+
   test("the slash stays at the pre-movement center when the player advances four pixels", async () => {
     const { scene, view } = await dashScene();
     scene.onKeyDown(keyDown("ArrowRight"));
