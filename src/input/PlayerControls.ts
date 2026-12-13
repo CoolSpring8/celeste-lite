@@ -27,15 +27,18 @@ export const PLAYER_BINDINGS: readonly PlayerBinding[] = [
   "crouchDash",
 ];
 
+type StickInput = Pick<InputState, "x" | "y" | "aimX" | "aimY">;
+
 export class PlayerControls {
   private readonly bank = new ButtonBank(PLAYER_BINDINGS);
+  private stick?: StickInput;
 
   private readonly moveX = new VirtualIntegerAxis(
-    new AxisButtonsNode(this.bank, OverlapBehavior.TakeNewer, "left", "right"),
+    new AxisButtonsNode(this.bank, OverlapBehavior.TakeNewer, "left", "right", () => this.stick?.x ?? 0),
   );
 
   private readonly moveY = new VirtualIntegerAxis(
-    new AxisButtonsNode(this.bank, OverlapBehavior.TakeNewer, "up", "down"),
+    new AxisButtonsNode(this.bank, OverlapBehavior.TakeNewer, "up", "down", () => this.stick?.y ?? 0),
   );
 
   private readonly aim = new VirtualJoystick(
@@ -47,6 +50,8 @@ export class PlayerControls {
       "right",
       "up",
       "down",
+      () => this.stick?.aimX ?? 0,
+      () => this.stick?.aimY ?? 0,
     ),
   );
 
@@ -67,7 +72,8 @@ export class PlayerControls {
     this.bank.queueRelease(binding);
   }
 
-  update(dt: number): InputState {
+  update(dt: number, stick?: StickInput): InputState {
+    this.stick = stick;
     this.bank.beginStep();
     this.moveX.update(dt);
     this.moveY.update(dt);

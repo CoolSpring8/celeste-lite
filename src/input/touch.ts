@@ -1,4 +1,4 @@
-import type { KeyBindingAction, KeyBindings } from "./keybindings";
+import type { InputBindings, KeyBindings } from "./keybindings";
 import type { PlayerBinding } from "./PlayerControls";
 import type { TouchOptions } from "./touchOptions";
 
@@ -55,9 +55,6 @@ export const TOUCH_CODES: Record<TouchAction, symbol> = {
   grab: Symbol("grab"),
   pause: Symbol("pause"),
 };
-
-export type InputCode = string | symbol;
-export type InputBindings = Record<KeyBindingAction, readonly InputCode[]>;
 
 export function withTouchBindings(keys: KeyBindings): InputBindings {
   const bindings: InputBindings = { ...keys };

@@ -1,14 +1,11 @@
 import { expect, test } from "bun:test";
-import { ChapterProgress } from "../../src/chapter/progress.ts";
-import { buildChapter } from "../../src/chapter/rooms.ts";
 import { SIMULATION_DT } from "../../src/constants.ts";
 import { TouchInput, withTouchBindings } from "../../src/input/touch.ts";
-import { Player } from "../../src/player/Player.ts";
-import { createSceneHarness, keyDown, keyUp, runFrames } from "../support/game-scene.ts";
+import { chapterScene, createSceneHarness, keyDown, keyUp, runFrames } from "../support/game-scene.ts";
 import { climbFrames } from "../support/lantern-route.ts";
 
 function connect(scene: Awaited<ReturnType<typeof createSceneHarness>>) {
-  scene.touchBindings = withTouchBindings(scene.gameOptions.keyboardBindings);
+  scene.inputBindings = withTouchBindings(scene.gameOptions.keyboardBindings);
   return new TouchInput((action, down) => scene.onTouchAction(action, down));
 }
 
@@ -52,21 +49,6 @@ test("a touch during hitstop has exactly the remaining jump and crouch dash buff
   });
   expect(scene.gatherStepInput()).toMatchObject({ jumpPressed: false, crouchDashPressed: false });
 });
-
-async function chapterScene() {
-  const level = buildChapter();
-  const scene = Object.assign(await createSceneHarness(), level, {
-    currentRoom: level.rooms[0],
-    progress: new ChapterProgress(null),
-    player: new Player(level.spawnX, level.spawnY, level.world),
-    renderIntroIris() {},
-  });
-  scene.playerView.resetDeathRespawn = () => {};
-  delete scene.updateRoomTransition;
-  scene.spawnInitialPlayer();
-  runFrames(scene, 100);
-  return scene;
-}
 
 test("sliding from Dash to Jump gives the same hyper after three frozen ticks", async () => {
   const scene = await chapterScene();

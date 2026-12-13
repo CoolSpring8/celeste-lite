@@ -1,4 +1,5 @@
 import type Phaser from "phaser";
+import type { InputMode } from "../input/keybindings";
 import { PixelLayer } from "./PixelLayer";
 import { gold, ink, keycap, lettering, paper, star } from "./lettering";
 
@@ -8,9 +9,16 @@ export const COMPLETION_DELAY = 2.8;
 export class CompletionView {
   private layer: PixelLayer;
 
-  constructor(scene: Phaser.Scene, touch = false) {
+  private mode?: InputMode;
+
+  constructor(scene: Phaser.Scene) {
     this.layer = new PixelLayer(scene, "summit-complete", 19);
+  }
+
+  private paint(mode: InputMode) {
+    this.mode = mode;
     const p = this.layer.brush;
+    p.c.clearRect(0, 0, 320, 180);
     // Keep the horizon, the character and the lamp entirely unobscured.
     for (let y = 140; y < 180; y++) {
       p.alpha(Math.min(0.88, (y - 140) / 12), () => p.r(0, y, 320, 1, ink));
@@ -18,19 +26,21 @@ export class CompletionView {
     lettering(p, "Climb complete", 160, 147, paper, { bold: true, spacing: 2, shadow: ink });
     star(p, 92, 150, gold, 3);
     star(p, 228, 150, gold, 3);
-    if (touch) {
+    if (mode === "touch") {
       keycap(p, 74, 161, "Start climb");
       keycap(p, 194, 161, "Title");
     } else {
-      keycap(p, 78, 161, "C");
+      const controller = mode === "controller";
+      keycap(p, 78, 161, controller ? "A" : "C");
       lettering(p, "Start climb", 96, 164, gold, { align: "left" });
-      keycap(p, 184, 161, "Esc");
+      keycap(p, controller ? 192 : 184, 161, controller ? "B" : "Esc");
       lettering(p, "Title", 210, 164, paper, { align: "left" });
     }
     this.layer.refresh();
   }
 
-  show(elapsed: number) {
+  show(elapsed: number, mode: InputMode) {
+    if (mode !== this.mode) this.paint(mode);
     this.layer.image.setAlpha(Math.min(1, (elapsed - COMPLETION_DELAY) * 3));
   }
 

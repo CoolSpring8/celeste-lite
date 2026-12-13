@@ -1,4 +1,6 @@
 import { mock } from "bun:test";
+import { ChapterProgress } from "../../src/chapter/progress.ts";
+import { buildChapter } from "../../src/chapter/rooms.ts";
 import { VIEWPORT } from "../../src/constants.ts";
 import { DEFAULT_KEY_BINDINGS, normalizeKeyBindings } from "../../src/input/keybindings.ts";
 import { PlayerControls } from "../../src/input/PlayerControls.ts";
@@ -123,6 +125,21 @@ export async function createSceneHarness(): Promise<InstanceType<GameSceneConstr
   scene.updateRoomTransition = () => {};
   scene.updateCamera = () => {};
   scene.projectCamera = () => {};
+  return scene;
+}
+
+export async function chapterScene() {
+  const level = buildChapter();
+  const scene = Object.assign(await createSceneHarness(), level, {
+    currentRoom: level.rooms[0],
+    progress: new ChapterProgress(null),
+    player: new Player(level.spawnX, level.spawnY, level.world),
+    renderIntroIris() {},
+  });
+  scene.playerView.resetDeathRespawn = () => {};
+  delete scene.updateRoomTransition;
+  scene.spawnInitialPlayer();
+  runFrames(scene, 100);
   return scene;
 }
 

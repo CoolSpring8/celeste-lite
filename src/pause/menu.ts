@@ -19,6 +19,7 @@ export interface PauseMenuSubmenuItem {
 
 export interface PauseMenuKeyBindingItem<TAction = unknown> {
   kind: "keybinding";
+  controller?: boolean;
   label: string;
   action: TAction;
   keys: string[];

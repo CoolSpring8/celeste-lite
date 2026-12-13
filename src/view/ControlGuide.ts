@@ -1,4 +1,5 @@
 import type Phaser from "phaser";
+import { buttonName, type GamepadBindings } from "../input/gamepadBindings";
 import { keyDisplayName, type KeyBindings } from "../input/keybindings";
 import type { TouchOptions } from "../input/touchOptions";
 import { approach } from "../player/math";
@@ -34,20 +35,34 @@ function compact(name: string) {
 export function guideKeys(bindings: KeyBindings) {
   const left = keyName(bindings.left);
   const right = keyName(bindings.right);
-  const guide = [
+  return layoutGuide([
     [left === "←" && right === "→" ? "↔" : left + "/" + right, "Move"],
     [keyName(bindings.jump), "Jump"],
     [keyName(bindings.dash), "Dash"],
     [keyName(bindings.grab), "Grab"],
     [keyName(bindings.pause), "Pause"],
-  ].map(([key, label]) => ({ key, label, width: keycapWidth(key) + 3 + measure(label) }));
+  ], (key, label) => label === "Move"
+    ? compact(left).slice(0, 2) + "/" + compact(right).slice(0, 2)
+    : compact(key));
+}
+
+export function controllerGuideKeys(bindings: GamepadBindings) {
+  const pair = (buttons: readonly number[]) => buttons.slice(0, 2).map(buttonName).join("/") || "-";
+  return layoutGuide([
+    ["LS", "Move"],
+    [pair(bindings.jump), "Jump"],
+    [pair(bindings.dash), "Dash"],
+    [pair(bindings.grab), "Grab"],
+    ["Start", "Pause"],
+  ], key => key.split("/")[0]);
+}
+
+function layoutGuide(labels: string[][], shorten: (key: string, label: string) => string) {
+  const guide = labels.map(([key, label]) => ({ key, label, width: keycapWidth(key) + 3 + measure(label) }));
   let total = guide.reduce((sum, item) => sum + item.width, 0);
   for (const item of [...guide].sort((a, b) => measure(b.key) - measure(a.key))) {
     if (total <= 284) break;
-    const short =
-      item.label === "Move"
-        ? compact(left).slice(0, 2) + "/" + compact(right).slice(0, 2)
-        : compact(item.key);
+    const short = shorten(item.key, item.label);
     if (measure(short) >= measure(item.key)) continue;
     const saved = keycapWidth(item.key) - keycapWidth(short);
     item.key = short;
@@ -70,10 +85,9 @@ export class ControlGuide {
   private layer: PixelLayer;
   private alpha = 0;
 
-  constructor(scene: Phaser.Scene, bindings: KeyBindings) {
+  constructor(scene: Phaser.Scene) {
     this.layer = new PixelLayer(scene, "control-guide", 12);
     this.layer.image.setVisible(false);
-    this.paint(bindings);
   }
 
   private sign(left: number) {
@@ -100,7 +114,14 @@ export class ControlGuide {
   }
 
   paint(bindings: KeyBindings) {
-    const keys = guideKeys(bindings);
+    this.paintKeys(guideKeys(bindings));
+  }
+
+  paintController(bindings: GamepadBindings) {
+    this.paintKeys(controllerGuideKeys(bindings));
+  }
+
+  private paintKeys(keys: ReturnType<typeof guideKeys>) {
     const p = this.sign(Math.max(2, keys[0].x - 10));
     for (const { x, key, label } of keys) {
       const w = keycap(p, x, 14, key);

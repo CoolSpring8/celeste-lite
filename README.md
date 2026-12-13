@@ -1,6 +1,6 @@
 # celeste-lite
 
-`celeste-lite` is an unofficial browser game with keyboard and touchscreen controls, built with TypeScript and Phaser. It pairs a study of Celeste-inspired movement and input timing with an original chapter, **The Summit Lantern**.
+`celeste-lite` is an unofficial browser game with keyboard, touchscreen and controller support, built with TypeScript and Phaser. It pairs a study of Celeste-inspired movement and input timing with an original chapter, **The Summit Lantern**.
 
 Guide √11 from Departure Hall through 19 rooms of machinery, observatories, broken bridges and snowy passes. Follow the brass arrows and light the lantern above the valley. **Practice** opens the four original movement rooms.
 
@@ -34,7 +34,6 @@ Non-goals:
 
 - No official Celeste assets, maps, story content, screenshots, audio, or commercial game files.
 - No claim of complete Celeste engine parity or full entity coverage.
-- No gamepad support yet.
 - No claim of exact parity where the local reference surface does not support it.
 
 ## Technical Notes
@@ -45,13 +44,32 @@ The code is split around a few main responsibilities:
 
 - `src/player/Player.ts`: movement state machine, timers, collision-facing player behavior, assists, and emitted gameplay effects.
 - `src/entities/`: Monocle-inspired entities, colliders, grids, tracker, hazards, refills, jump-throughs, and camera-related runtime objects.
-- `src/input/` handles virtual actions, keyboard bindings, touch input, button buffers and opposing directions.
+- `src/input/` handles virtual actions, keyboard bindings, touch input, gamepad polling, button buffers and opposing directions.
 - `src/GameScene.ts`: Phaser scene orchestration, fixed-step updates, room flow, pause menus, death/respawn sequences, camera behavior, lighting, and debug overlays.
 - `src/chapter/` defines the route, room geometry, checkpoints and progress.
 - `src/view/` draws the runner, movement cues, menus and transitions. `src/view/station/` paints the layered landscape, structures, terrain, weather and refills.
 - `tests/`: focused coverage for mechanics, parity constants, room behavior, input lifecycle, options, lighting, and visual models.
 
 ## Controls
+
+### Controller
+
+Connect a controller, focus the game and press a button or move the left stick. The game accepts devices the browser reports with the [standard gamepad layout](https://www.w3.org/TR/gamepad/#remapping). Prompts follow the last device you used. A connected, idle controller leaves keyboard and touch prompts alone.
+
+| Action | Default buttons (Xbox labels) |
+| --- | --- |
+| Move, aim and navigate | Left stick or D-pad |
+| Jump | A (bottom) or Y (top) |
+| Dash | X (left) or B (right) |
+| Grab | LB, RB, LT or RT |
+| Pause or resume | Start / Menu |
+| Confirm | A |
+| Back | B or X |
+| Crouch dash | Unbound |
+
+Open **Pause → Options → Controller Config** with the controller. Press **A** on Jump, Dash, Grab or Crouch Dash, then press a button to add or remove it. **Start** cancels capture. **Y** clears a row outside capture. Menu controls stay fixed, and controller bindings are saved separately. To use Y only for crouch dash, remove it from Jump first.
+
+Stick movement uses full running speed once engaged. A 45° tilt aims diagonally. Tilt farther toward vertical to climb while moving sideways. You can also hold a direction on one device and press an action on another. See [controller input and timing](docs/controller-input.md) for the thresholds and browser limitations.
 
 ### Touchscreen
 

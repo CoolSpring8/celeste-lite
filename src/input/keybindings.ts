@@ -18,6 +18,12 @@ export interface KeyBindingDefinition {
 
 export type KeyBindings = Record<KeyBindingAction, string[]>;
 
+// Keyboard codes, touch symbols and standard gamepad button indices never
+// alias one another, even when bound to the same player action.
+export type InputCode = string | symbol | number;
+export type InputBindings = Record<KeyBindingAction, readonly InputCode[]>;
+export type InputMode = "keyboard" | "controller" | "touch";
+
 export const KEY_BINDING_DEFINITIONS: readonly KeyBindingDefinition[] = [
   { action: "left", label: "Left" },
   { action: "right", label: "Right" },

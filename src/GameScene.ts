@@ -16,10 +16,18 @@ import { JumpThruTilesEntity } from "./entities/runtime";
 import { CameraKillboxSpec, CameraLockMode } from "./entities/types";
 import { TILE_SOLID, tileAt } from "./grid";
 import { InputHistory } from "./input/InputHistory";
+import { gamepadFor, type GamepadInput } from "./input/GamepadInput";
+import {
+  buttonName, canBindButton, DEFAULT_GAMEPAD_BINDINGS, GAMEPAD_ACTIONS, PAD,
+  saveGamepadBindings, withGamepadBindings, type GamepadAction, type GamepadBindings,
+} from "./input/gamepadBindings";
 import {
   DEFAULT_KEY_BINDINGS,
   KEY_BINDING_DEFINITIONS,
   normalizeKeyBindings,
+  type InputBindings,
+  type InputCode,
+  type InputMode,
   type KeyBindingAction,
   type KeyBindings,
 } from "./input/keybindings";
@@ -37,8 +45,6 @@ import {
   prefersTouch,
   TOUCH_CODES,
   withTouchBindings,
-  type InputBindings,
-  type InputCode,
   type TouchAction,
 } from "./input/touch";
 import { loadTouchOptions, touchOptionsMenu, type TouchOptions } from "./input/touchOptions";
@@ -227,7 +233,10 @@ export class GameScene extends Phaser.Scene {
   private readonly pressedKeyCodes = new Set<InputCode>();
   private readonly releasedKeyCodes = new Set<InputCode>();
   private readonly sampledGameplayHeldKeyCodes = new Set<InputCode>();
-  private touchBindings?: InputBindings;
+  private inputBindings?: InputBindings;
+  private gamepad?: GamepadInput;
+  private stopGamepad?: () => void;
+  private guideMode?: InputMode;
   private touchOptions?: TouchOptions;
   private touchPad?: TouchPad;
   private stopTaps?: () => void;
@@ -359,15 +368,23 @@ export class GameScene extends Phaser.Scene {
     this.hudText.setVisible(false);
 
     this.pauseOverlay = new PauseOverlay(this);
-    this.guide = new ControlGuide(this, this.gameOptions.keyboardBindings);
+    this.guide = new ControlGuide(this);
+    this.gamepad = gamepadFor(this.game);
+    this.stopGamepad = this.gamepad.listen(() => this.syncGamepad());
+    for (const button of this.gamepad.held) this.heldKeyCodes.add(button);
     if (start.touch ?? prefersTouch()) this.enableTouch();
+    else this.refreshInputBindings();
     this.stopTaps = listenForTaps(this.game.canvas, !!this.touchPad, (x, y) => this.onTap(x, y));
     this.spawnInitialPlayer();
     this.updateCamera(this.player.getSnapshot(), 0);
     this.renderFrame();
   }
 
-  update(_time: number, delta: number): void {
+  update(time: number, delta: number): void {
+    if (this.gamepad) {
+      this.gamepad.poll(time, this.pauseMenu.isOpen);
+      this.syncGamepad();
+    }
     const presentationFrameDt = toFloat(this.clampedDeltaSeconds(delta));
     const simulationFrameDt = this.clampedRawDeltaSeconds(delta);
     if (this.signalTime !== null) {
@@ -392,7 +409,7 @@ export class GameScene extends Phaser.Scene {
       this.renderFrame();
       const current = this.pauseMenu.current;
       if (current) {
-        this.pauseOverlay.render(current, this.captureKeyBindingAction, this.pauseLocation(), !!this.touchPad);
+        this.pauseOverlay.render(current, this.captureKeyBindingAction, this.pauseLocation(), this.inputMode);
       } else {
         this.pauseOverlay.hide();
       }
@@ -537,8 +554,8 @@ export class GameScene extends Phaser.Scene {
     this.signalTime = elapsed;
     this.renderFrame(effects);
     if (elapsed >= COMPLETION_DELAY && this.station) {
-      this.completion ??= new CompletionView(this, !!this.touchPad);
-      this.completion.show(elapsed);
+      this.completion ??= new CompletionView(this);
+      this.completion.show(elapsed, this.inputMode);
     }
   }
 
@@ -722,11 +739,15 @@ export class GameScene extends Phaser.Scene {
   }
 
   shutdown(): void {
+    this.stopGamepad?.();
+    this.stopGamepad = undefined;
+    this.gamepad = undefined;
+    this.guideMode = undefined;
     this.stopTaps?.();
     this.stopTaps = undefined;
     this.touchPad?.destroy();
     this.touchPad = undefined;
-    this.touchBindings = undefined;
+    this.inputBindings = undefined;
     this.pauseTouch = null;
     if (this.input.keyboard) {
       this.input.keyboard.off("keydown", this.onKeyDown, this);
@@ -778,7 +799,7 @@ export class GameScene extends Phaser.Scene {
       this.queueSampledControlEdges(action, sample);
     }
 
-    const input = this.controls.update(this.fixedDt);
+    const input = this.controls.update(this.fixedDt, this.gamepad?.stick);
     this.recordDebugInput(input);
     if (input.jumpPressed) {
       input.jumpPressBufferTime = sample.pressBufferTimes.jump ?? GAMEPLAY_BUTTON_BUFFER_TIMES.jump;
@@ -805,7 +826,7 @@ export class GameScene extends Phaser.Scene {
     // During gameplay the player's own resolution of opposing keys takes precedence.
     const { controls, history } = this.debugInputs;
     this.syncHeldControls(controls);
-    const observed = controls.update(this.fixedDt);
+    const observed = controls.update(this.fixedDt, this.gamepad?.stick);
     history.record(delivered ?? observed);
   }
 
@@ -828,7 +849,39 @@ export class GameScene extends Phaser.Scene {
     this.releasedKeyCodes.add(code);
   }
 
+  private syncGamepad() {
+    const pad = this.gamepad;
+    if (!pad) return;
+    for (const code of this.heldKeyCodes) {
+      if (typeof code === "number" && !pad.held.has(code)) this.releaseInput(code);
+    }
+    for (const code of pad.held) {
+      if (!this.heldKeyCodes.has(code)) this.pressInput(code);
+    }
+    if (this.inputMode !== this.guideMode) this.refreshGuide();
+  }
+
+  private get inputMode(): InputMode {
+    if (this.gamepad?.active) return "controller";
+    return this.touchPad ? "touch" : "keyboard";
+  }
+
+  private refreshInputBindings() {
+    const keys = this.gameOptions.keyboardBindings;
+    const base = this.touchPad ? withTouchBindings(keys) : keys;
+    this.inputBindings = this.gamepad ? withGamepadBindings(base, this.gamepad.bindings) : base;
+    this.refreshGuide();
+  }
+
+  private refreshGuide() {
+    this.guideMode = this.inputMode;
+    if (this.gamepad?.active) this.guide?.paintController(this.gamepad.bindings);
+    else if (this.touchPad && this.touchOptions) this.guide?.paintTouch(this.touchOptions.grab);
+    else this.guide?.paint(this.gameOptions.keyboardBindings);
+  }
+
   private onTouchAction(action: TouchAction, down: boolean): void {
+    if (down && this.gamepad) this.gamepad.active = false;
     if (down) this.pressInput(TOUCH_CODES[action]);
     else this.releaseInput(TOUCH_CODES[action]);
   }
@@ -836,15 +889,15 @@ export class GameScene extends Phaser.Scene {
   private enableTouch() {
     if (this.touchPad) return;
     this.touchOptions ??= loadTouchOptions();
-    this.touchBindings = withTouchBindings(this.gameOptions.keyboardBindings);
     this.touchPad = new TouchPad(this.game.canvas, this.touchOptions, (action, down) => {
       this.onTouchAction(action, down);
     });
     this.touchPad.show(!this.pauseMenu.isOpen && this.signalTime === null);
-    this.guide?.paintTouch(this.touchOptions.grab);
+    this.refreshInputBindings();
   }
 
   private onTap(x: number, y: number) {
+    if (this.gamepad) this.gamepad.active = false;
     this.enableTouch();
     if (this.signalTime !== null) {
       if (this.signalTime < COMPLETION_DELAY || y < 154 || x < 54 || x > 266) return;
@@ -860,6 +913,7 @@ export class GameScene extends Phaser.Scene {
     const code = event.code;
     this.pressInput(code);
     if (this.captureKeyBindingAction !== null || this.isHandledKey(code)) {
+      if (this.gamepad) this.gamepad.active = false;
       event.preventDefault();
     }
   }
@@ -973,7 +1027,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private bindingCodes(action: KeyBindingAction): readonly InputCode[] {
-    return this.touchBindings?.[action] ?? this.gameOptions.keyboardBindings[action] ?? [];
+    return this.inputBindings?.[action] ?? this.gameOptions.keyboardBindings[action] ?? [];
   }
 
   private isHandledKey(code: string): boolean {
@@ -2005,6 +2059,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   private createOptionsMenu(): PauseOptionsMenu {
+    const controlsLabel = () => this.gamepad?.active ? "Controller Config"
+      : this.touchPad ? "Touch Controls" : "Keyboard Config";
     const screenShakeOption: PauseMenuOption<ScreenShakeAmount> = {
       label: "Screen Shake Effects",
       values: SHAKE_CHOICES,
@@ -2064,9 +2120,10 @@ export class GameScene extends Phaser.Scene {
         dynamicHairOption,
         {
           kind: "submenu",
-          label: this.touchPad ? "Touch Controls" : "Keyboard Config",
+          get label() { return controlsLabel(); },
           activate: (controller) => {
-            controller.push(this.touchPad && this.touchOptions
+            if (this.gamepad?.active) controller.push(this.createControllerConfigMenu(this.gamepad));
+            else controller.push(this.touchPad && this.touchOptions
               ? touchOptionsMenu(this.touchOptions)
               : this.createKeyboardConfigMenu());
           },
@@ -2077,6 +2134,37 @@ export class GameScene extends Phaser.Scene {
       ],
     };
     return draft;
+  }
+
+  private createControllerConfigMenu(pad: GamepadInput): PauseOptionsMenu {
+    const items = GAMEPAD_ACTIONS.map<PauseMenuKeyBindingItem<GamepadAction>>(action => ({
+      kind: "keybinding",
+      controller: true,
+      label: KEY_BINDING_DEFINITIONS.find(item => item.action === action)!.label,
+      action,
+      get keys() { return pad.bindings[action].map(buttonName); },
+    }));
+    return {
+      kind: "options",
+      title: "CONTROLLER CONFIG",
+      selectedIndex: 0,
+      onCancel: controller => controller.pop(),
+      items: [
+        ...items,
+        {
+          kind: "command",
+          label: "Reset All to Defaults",
+          activate: () => this.setControllerBindings(DEFAULT_GAMEPAD_BINDINGS),
+        },
+      ],
+    };
+  }
+
+  private setControllerBindings(bindings: GamepadBindings) {
+    if (!this.gamepad) return;
+    this.gamepad.bindings = bindings;
+    saveGamepadBindings(bindings);
+    this.refreshInputBindings();
   }
 
   private createKeyboardConfigMenu(): PauseOptionsMenu {
@@ -2117,8 +2205,7 @@ export class GameScene extends Phaser.Scene {
       ...this.gameOptions,
       keyboardBindings: bindings,
     });
-    if (this.touchBindings) this.touchBindings = withTouchBindings(this.gameOptions.keyboardBindings);
-    this.guide?.paint(bindings);
+    this.refreshInputBindings();
     this.refreshKeyboardConfigScreen(this.pauseMenu.current);
   }
 
@@ -2141,8 +2228,9 @@ export class GameScene extends Phaser.Scene {
       const screen = this.pauseMenu.current;
       if (!screen) return;
       if (tap.kind === "back") {
+        this.captureKeyBindingAction = null;
         this.pauseMenu.cancel();
-        if (this.touchOptions) this.guide?.paintTouch(this.touchOptions.grab);
+        if (this.touchOptions) this.refreshGuide();
       } else {
         screen.selectedIndex = tap.index;
         if (tap.kind === "confirm") this.confirmPauseSelection();
@@ -2160,32 +2248,61 @@ export class GameScene extends Phaser.Scene {
       return;
     }
 
-    if (this.menuPressed("up", MENU_UP_CODES)) {
+    // The D-pad and stick share one menu repeat clock. Read the keyboard
+    // separately so a D-pad transition cannot also move the selection twice.
+    const keys = this.gameOptions.keyboardBindings;
+    const menuX = this.gamepad?.menuX ?? 0;
+    const menuY = this.gamepad?.menuY ?? 0;
+    if (menuY < 0 || this.anyCodePressed(keys.up) || this.anyCodePressed(MENU_UP_CODES)) {
       this.pauseMenu.moveVertical(-1);
     }
-    if (this.menuPressed("down", MENU_DOWN_CODES)) {
+    if (menuY > 0 || this.anyCodePressed(keys.down) || this.anyCodePressed(MENU_DOWN_CODES)) {
       this.pauseMenu.moveVertical(1);
     }
-    if (this.menuPressed("left", MENU_LEFT_CODES)) {
+    if (menuX < 0 || this.anyCodePressed(keys.left) || this.anyCodePressed(MENU_LEFT_CODES)) {
       this.movePauseSelectionHorizontal(-1);
     }
-    if (this.menuPressed("right", MENU_RIGHT_CODES)) {
+    if (menuX > 0 || this.anyCodePressed(keys.right) || this.anyCodePressed(MENU_RIGHT_CODES)) {
       this.movePauseSelectionHorizontal(1);
     }
-    if (this.anyCodePressed(MENU_CLEAR_CODES)) {
+    if (this.anyCodePressed(MENU_CLEAR_CODES) || this.pressedKeyCodes.has(PAD.Y)) {
       this.clearSelectedKeyBindings();
     }
     if (this.menuPressed("confirm", MENU_CONFIRM_CODES)) {
       this.confirmPauseSelection();
       this.afterPauseMenuInteraction();
     }
-    if (this.menuPressed("cancel", MENU_CANCEL_CODES)) {
+    if (this.menuPressed("cancel", MENU_CANCEL_CODES) || this.pressedKeyCodes.has(PAD.Start)) {
       this.pauseMenu.cancel();
       this.afterPauseMenuInteraction();
     }
   }
 
   private updateKeyBindingCapture(): void {
+    const item = this.selectedPauseOptionItem();
+    if (item && isPauseKeyBindingItem(item) && item.controller && this.gamepad) {
+      if (this.pressedKeyCodes.has(PAD.Start) || this.pressedKeyCodes.has("Escape")) {
+        this.captureKeyBindingAction = null;
+        return;
+      }
+      for (const button of this.gamepad.pressed) {
+        if (!canBindButton(button)) continue;
+        const action = item.action as GamepadAction;
+        const bindings = this.gamepad.bindings;
+        const buttons = bindings[action];
+        this.setControllerBindings({
+          ...bindings,
+          [action]: buttons.includes(button) ? buttons.filter(b => b !== button) : [...buttons, button],
+        });
+        this.captureKeyBindingAction = null;
+        return;
+      }
+      return;
+    }
+    if (this.pressedKeyCodes.has(PAD.Start) || this.pressedKeyCodes.has(PAD.B) || this.pressedKeyCodes.has(PAD.X)) {
+      this.captureKeyBindingAction = null;
+      return;
+    }
     const code = this.firstPressedCode();
     if (code === null || this.captureKeyBindingAction === null) {
       return;
@@ -2216,7 +2333,7 @@ export class GameScene extends Phaser.Scene {
   private movePauseSelectionHorizontal(direction: -1 | 1): void {
     const item = this.selectedPauseOptionItem();
     if (item && isPauseKeyBindingItem(item)) {
-      this.clearSelectedKeyBindings();
+      if (!item.controller && !this.gamepad?.active) this.clearSelectedKeyBindings();
       return;
     }
 
@@ -2226,6 +2343,7 @@ export class GameScene extends Phaser.Scene {
   private confirmPauseSelection(): void {
     const item = this.selectedPauseOptionItem();
     if (item && isPauseKeyBindingItem(item)) {
+      if (!item.controller && this.gamepad?.active) return;
       this.captureKeyBindingAction = item.action as KeyBindingAction;
       return;
     }
@@ -2239,6 +2357,11 @@ export class GameScene extends Phaser.Scene {
       return;
     }
 
+    if (item.controller && this.gamepad) {
+      this.setControllerBindings({ ...this.gamepad.bindings, [item.action as GamepadAction]: [] });
+      return;
+    }
+    if (this.gamepad?.active) return;
     const action = item.action as KeyBindingAction;
     const bindings = normalizeKeyBindings(this.gameOptions.keyboardBindings);
     bindings[action] = [];

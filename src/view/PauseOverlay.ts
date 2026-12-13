@@ -1,5 +1,5 @@
 import type Phaser from "phaser";
-import { formatKeyBinding, type KeyBindingAction } from "../input/keybindings";
+import { formatKeyBinding, type InputMode, type KeyBindingAction } from "../input/keybindings";
 import {
   canMovePauseOption,
   currentPauseOptionLabel,
@@ -56,16 +56,37 @@ export function pauseTap(screen: PauseMenuScreen, x: number, y: number) {
   return { kind: "confirm", index } as const;
 }
 
-function compactKeys(keys: string[]) {
-  let text = formatKeyBinding(keys);
-  for (let n = 2; n >= 1 && measure(text) > 126; n--) text = formatKeyBinding(keys, n);
+function compactKeys(keys: string[], limit = 3) {
+  let text = formatKeyBinding(keys, limit);
+  for (let n = limit - 1; n >= 1 && measure(text) > 126; n--) text = formatKeyBinding(keys, n);
   if (measure(text) > 126) return text.slice(0, 18) + "...";
   return text;
 }
 
+function pauseHints(screen: PauseMenuScreen, capture: KeyBindingAction | null, mode: InputMode) {
+  const controller = mode === "controller";
+  const confirm = controller ? "A" : "Enter";
+  const cancel = controller ? "B" : "Esc";
+  if (screen.kind === "action") return [[confirm, "Select"], [cancel, "Resume"]];
+  const item = screen.items[screen.selectedIndex];
+  if (item && isPauseKeyBindingItem(item)) {
+    if (item.controller && capture) return [[controller ? "Start" : "Esc", "Cancel"]];
+    if (!item.controller && controller) return [["B", "Back"]];
+    if (capture) return [];
+    const hints = [[confirm, "Edit"]];
+    if (item.action !== "pause") hints.push([controller ? "Y" : "Bksp", "Clear"]);
+    hints.push([cancel, "Back"]);
+    return hints;
+  }
+  if (item && isPauseCommandItem(item)) return [[confirm, "Reset"], [cancel, "Back"]];
+  return [["↔", "Change"], [confirm, "Open"], [cancel, "Save"]];
+}
+
 // A selection moves the visible window in one step. No tween, scroll
 // interpolation, delay or presentation clock participates in pause input.
-export function pauseLayout(screen: PauseMenuScreen, capture: KeyBindingAction | null, location: string, touch = false) {
+export function pauseLayout(
+  screen: PauseMenuScreen, capture: KeyBindingAction | null, location: string, mode: InputMode = "keyboard",
+) {
   const { items, title, selectedIndex } = screen;
   const action = screen.kind === "action";
   const first = firstRow(screen);
@@ -81,7 +102,7 @@ export function pauseLayout(screen: PauseMenuScreen, capture: KeyBindingAction |
     let value = "";
     if (choice) value = currentPauseOptionLabel(choice);
     else if (option && isPauseKeyBindingItem(option))
-      value = waiting ? "Press key" : compactKeys(option.keys);
+      value = waiting ? (option.controller ? "Press button" : "Press key") : compactKeys(option.keys, option.controller ? 4 : 3);
     else if (option && isPauseSubmenuItem(option)) value = ">";
     return {
       label: item.label,
@@ -93,39 +114,8 @@ export function pauseLayout(screen: PauseMenuScreen, capture: KeyBindingAction |
       right: choice ? canMovePauseOption(choice, 1) : null,
     };
   });
-  const selected = screen.items[selectedIndex];
-  const binding =
-    screen.kind === "options" && selected && isPauseKeyBindingItem(screen.items[selectedIndex])
-      ? screen.items[selectedIndex]
-      : null;
-  const hints = action
-    ? [
-        ["Enter", "Select"],
-        ["Esc", "Resume"],
-      ]
-    : capture
-    ? []
-    : binding && "action" in binding && binding.action === "pause"
-    ? [
-        ["Enter", "Edit"],
-        ["Esc", "Back"],
-      ]
-    : binding
-    ? [
-        ["Enter", "Edit"],
-        ["Bksp", "Clear"],
-        ["Esc", "Back"],
-      ]
-    : selected && "kind" in selected && selected.kind === "command"
-    ? [
-        ["Enter", "Reset"],
-        ["Esc", "Back"],
-      ]
-    : [
-        ["↔", "Change"],
-        ["Enter", "Open"],
-        ["Esc", "Save"],
-      ];
+  const hints = pauseHints(screen, capture, mode);
+  const touch = mode === "touch";
   return { title, action, rows, first, total: items.length, location, hints, touch };
 }
 
@@ -192,8 +182,8 @@ export class PauseOverlay {
     this.layer = new PixelLayer(scene, "pause-overlay", 40);
     this.hide();
   }
-  render(screen: PauseMenuScreen, capture: KeyBindingAction | null = null, location = "", touch = false) {
-    const state = pauseLayout(screen, capture, location, touch);
+  render(screen: PauseMenuScreen, capture: KeyBindingAction | null = null, location = "", mode: InputMode = "keyboard") {
+    const state = pauseLayout(screen, capture, location, mode);
     this.layer.image.setVisible(true);
     const frame = JSON.stringify(state);
     if (frame === this.frame) return;

@@ -1,6 +1,7 @@
 import type { TrailMenu } from "../chapter/progress";
 import { buildChapter, STATION_ROOMS, SUMMIT } from "../chapter/rooms";
 import { COLORS } from "../constants";
+import type { InputMode } from "../input/keybindings";
 import { StationPainter } from "./station/StationView";
 import { focus, gold, ink, keycap, lettering, measure, paper, star } from "./lettering";
 import { playerInk } from "./playerArt";
@@ -96,7 +97,12 @@ class RoomPreviews {
   }
 }
 
-function picker(p: Brush, menu: TrailMenu, previews: RoomPreviews, touch: boolean) {
+function prompt(p: Brush, x: number, key: string, label: string) {
+  keycap(p, x, 155, key);
+  lettering(p, label, x + 17, 158, paper, { align: "left", shadow: ink });
+}
+
+function picker(p: Brush, menu: TrailMenu, previews: RoomPreviews, mode: InputMode) {
   const { c, r, line } = p;
   const room = STATION_ROOMS[menu.room];
   const count = STATION_ROOMS.length;
@@ -124,9 +130,12 @@ function picker(p: Brush, menu: TrailMenu, previews: RoomPreviews, touch: boolea
     if (i === menu.room) star(p, x, 161, paper, 3);
     else r(x - 1, 160, 3, 3, i <= menu.progress.furthest ? "#e8a268" : "#604760");
   }
-  if (touch) {
+  if (mode === "touch") {
     keycap(p, 202, 150, "Play");
     keycap(p, 265, 150, "Back");
+  } else if (mode === "controller") {
+    prompt(p, 202, "A", "Play");
+    prompt(p, 260, "B", "Back");
   }
 }
 
@@ -206,8 +215,9 @@ export function paintTitleFrame(
   base: ReturnType<typeof paintTitle>,
   menu: TrailMenu,
   time: number,
-  touch = false,
+  mode: InputMode = "keyboard",
 ) {
+  const touch = mode === "touch";
   const { alpha, dot, glow } = p;
   p.c.drawImage(menu.pickingRoom ? base.backdrop : base.main, 0, 0);
   paintFlag(p, 253, 7, time);
@@ -218,7 +228,7 @@ export function paintTitleFrame(
     alpha(0.23 + 0.19 * Math.sin(time + i), () => dot(x, y, "#fff1d5"));
   }
   if (menu.pickingRoom) {
-    picker(p, menu, base.previews, touch);
+    picker(p, menu, base.previews, mode);
     return;
   }
   for (const [i, { label }] of menu.choices.entries()) {
@@ -232,4 +242,5 @@ export function paintTitleFrame(
     lettering(p, label, center, y, selected ? paper : "#c2bbd5", style);
     if (selected) focus(p, center, y + 3, measure(label, style));
   }
+  if (mode === "controller") prompt(p, 240, "A", "Select");
 }

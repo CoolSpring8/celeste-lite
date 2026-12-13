@@ -26,50 +26,50 @@ export class ButtonBindingNode extends VirtualButtonNode {
   }
 }
 
+// Resolve the sign once when opposing inputs overlap. The winning stick
+// direction can still change magnitude on every sample.
+export class AxisOverlap {
+  private direction = 0;
+  private turned = false;
+
+  constructor(private readonly behavior: OverlapBehavior) {}
+
+  resolve(negative: boolean, positive: boolean): number {
+    if (!negative || !positive) {
+      this.turned = false;
+      this.direction = Number(positive) - Number(negative);
+    } else if (this.behavior === OverlapBehavior.CancelOut) {
+      this.direction = 0;
+    } else if (this.behavior === OverlapBehavior.TakeNewer && !this.turned) {
+      this.direction *= -1;
+      this.turned = true;
+    }
+    return this.direction;
+  }
+}
+
 export class AxisButtonsNode extends VirtualAxisNode implements VirtualIntegerAxisNode {
   private valueState = 0;
-  private turned = false;
+  private readonly overlap: AxisOverlap;
 
   constructor(
     private readonly bank: ButtonBank,
-    private readonly overlapBehavior: OverlapBehavior,
+    behavior: OverlapBehavior,
     private readonly negative: string,
     private readonly positive: string,
+    private readonly stick?: () => number,
   ) {
     super();
+    this.overlap = new AxisOverlap(behavior);
   }
 
   override update(): void {
-    const positive = this.bank.get(this.positive).check;
+    const axis = this.stick?.() ?? 0;
     const negative = this.bank.get(this.negative).check;
-
-    if (positive) {
-      if (negative) {
-        switch (this.overlapBehavior) {
-          case OverlapBehavior.TakeNewer:
-            if (!this.turned) {
-              this.valueState *= -1;
-              this.turned = true;
-            }
-            break;
-          case OverlapBehavior.TakeOlder:
-            break;
-          case OverlapBehavior.CancelOut:
-          default:
-            this.valueState = 0;
-            break;
-        }
-      } else {
-        this.turned = false;
-        this.valueState = 1;
-      }
-    } else if (negative) {
-      this.turned = false;
-      this.valueState = -1;
-    } else {
-      this.turned = false;
-      this.valueState = 0;
-    }
+    const positive = this.bank.get(this.positive).check;
+    const direction = this.overlap.resolve(negative || axis < 0, positive || axis > 0);
+    const digital = direction < 0 ? negative : positive;
+    this.valueState = direction === 0 || digital ? direction : axis;
   }
 
   get value(): number {
@@ -78,85 +78,30 @@ export class AxisButtonsNode extends VirtualAxisNode implements VirtualIntegerAx
 }
 
 export class JoystickButtonsNode extends VirtualJoystickNode {
-  private turnedX = false;
-  private turnedY = false;
-  private readonly valueState: VirtualVector = { x: 0, y: 0 };
+  private readonly horizontal: AxisButtonsNode;
+  private readonly vertical: AxisButtonsNode;
 
   constructor(
-    private readonly bank: ButtonBank,
-    private readonly overlapBehavior: OverlapBehavior,
-    private readonly left: string,
-    private readonly right: string,
-    private readonly up: string,
-    private readonly down: string,
+    bank: ButtonBank,
+    behavior: OverlapBehavior,
+    left: string,
+    right: string,
+    up: string,
+    down: string,
+    stickX?: () => number,
+    stickY?: () => number,
   ) {
     super();
+    this.horizontal = new AxisButtonsNode(bank, behavior, left, right, stickX);
+    this.vertical = new AxisButtonsNode(bank, behavior, up, down, stickY);
   }
 
   override update(): void {
-    const left = this.bank.get(this.left).check;
-    const right = this.bank.get(this.right).check;
-    const up = this.bank.get(this.up).check;
-    const down = this.bank.get(this.down).check;
-
-    if (left) {
-      if (right) {
-        switch (this.overlapBehavior) {
-          case OverlapBehavior.TakeNewer:
-            if (!this.turnedX) {
-              this.valueState.x *= -1;
-              this.turnedX = true;
-            }
-            break;
-          case OverlapBehavior.TakeOlder:
-            break;
-          case OverlapBehavior.CancelOut:
-          default:
-            this.valueState.x = 0;
-            break;
-        }
-      } else {
-        this.turnedX = false;
-        this.valueState.x = -1;
-      }
-    } else if (right) {
-      this.turnedX = false;
-      this.valueState.x = 1;
-    } else {
-      this.turnedX = false;
-      this.valueState.x = 0;
-    }
-
-    if (up) {
-      if (down) {
-        switch (this.overlapBehavior) {
-          case OverlapBehavior.TakeNewer:
-            if (!this.turnedY) {
-              this.valueState.y *= -1;
-              this.turnedY = true;
-            }
-            break;
-          case OverlapBehavior.TakeOlder:
-            break;
-          case OverlapBehavior.CancelOut:
-          default:
-            this.valueState.y = 0;
-            break;
-        }
-      } else {
-        this.turnedY = false;
-        this.valueState.y = -1;
-      }
-    } else if (down) {
-      this.turnedY = false;
-      this.valueState.y = 1;
-    } else {
-      this.turnedY = false;
-      this.valueState.y = 0;
-    }
+    this.horizontal.update();
+    this.vertical.update();
   }
 
   get value(): VirtualVector {
-    return this.valueState;
+    return { x: this.horizontal.value, y: this.vertical.value };
   }
 }
