@@ -42,7 +42,8 @@ describe("GameScene camera scroll", () => {
     expect(lights).toEqual([[scrollX, scrollY]]);
     expect(frames).toHaveLength(1);
     const burst = frames[0][0];
-    expect(burst.radius).toBe(2); // Created during this frame, still at age zero.
+    // The renderer runs on the press tick. The second tick is hitstop.
+    expect(burst.radius).toBeCloseTo(10.333338, 5);
     expect(burst.screenX).toBe(burst.x - scrollX);
     expect(burst.screenY).toBe(VIEWPORT.height - (burst.y - scrollY));
   });
@@ -90,6 +91,41 @@ describe("GameScene camera scroll", () => {
     }
   });
 
+  test("the ripple holds through all three hitstop ticks, then advances with dash movement", async () => {
+    const scene = await createCameraScene(208, 296);
+    const { frames } = await captureProjections(scene);
+    scene.onKeyDown(keyDown("ArrowRight"));
+    scene.onKeyDown(keyDown("ArrowDown"));
+    scene.onKeyDown(keyDown("KeyK"));
+    runFrames(scene, 4);
+    const first = frames[0][0];
+    // DashBegin captures the standing center before ducking changes the hitbox.
+    expect([first.x, first.y]).toEqual([208, 290.5]);
+    expect(first.radius).toBeCloseTo(10.333338, 5);
+    expect(first.strength).toBeCloseTo(0.4592013, 6);
+    expect(frames.slice(1)).toEqual([[first], [first], [first]]);
+    runFrames(scene, 1);
+    expect(scene.player.x).toBeGreaterThan(208);
+    const next = frames[4][0];
+    expect([next.x, next.y]).toEqual([208, 290.5]);
+    expect(next.radius).toBeCloseTo(12.666676, 5);
+    expect(next.strength).toBeCloseTo(0.42013875, 6);
+  });
+
+  test("the ripple lasts 24 active ticks at 30, 60 and 120 Hz", async () => {
+    for (const hz of [30, 60, 120]) {
+      const scene = await createCameraScene(208, 296);
+      const { frames } = await captureProjections(scene);
+      scene.onKeyDown(keyDown("KeyK"));
+      runFrames(scene, 26 * hz / 60, hz); // 23 active ticks plus 3 frozen ticks
+      const last = frames.at(-1)![0];
+      expect(last.radius).toBeCloseTo(61.66677, 4);
+      expect(last.strength).toBeCloseTo(0.000868, 6);
+      runFrames(scene, hz / 30, hz);
+      expect(frames.at(-1)).toEqual([]);
+    }
+  });
+
   test("a down-diagonal ground slide shakes along the aim, then floors the combined scroll", async () => {
     const scene = await createCameraScene(208, 296);
     scene.gameOptions.screenShakeEffects = 100;
@@ -130,8 +166,9 @@ describe("GameScene camera scroll", () => {
     }
   });
 
-  test("pause clears a held pulse immediately and exposes Off, 50% and 100%", async () => {
+  test("pause holds the ripple, clears shake and exposes Off, 50% and 100%", async () => {
     const scene = await createCameraScene(208, 296);
+    const { frames } = await captureProjections(scene);
     scene.pauseMenu = new PauseMenuController();
     scene.pauseOverlay.render = () => {};
     scene.setCameraAnchor(48, 240, 1, 1);
@@ -139,10 +176,16 @@ describe("GameScene camera scroll", () => {
     scene.onKeyDown(keyDown("KeyK"));
     runFrames(scene, 5);
     expect(scene.cameras.main.scrollX).toBe(47);
+    const pulse = frames.at(-1)![0];
     scene.onKeyDown(keyDown("KeyP"));
     runFrames(scene, 1);
     expect(scene.pauseMenu.isOpen).toBeTrue();
     expect(scene.cameras.main.scrollX).toBe(48);
+    runFrames(scene, 9);
+    const paused = frames.at(-1)![0];
+    expect(paused.radius).toBe(pulse.radius);
+    expect(paused.strength).toBe(pulse.strength);
+    expect(paused.screenX).toBe(pulse.screenX - 1);
     const option = scene.createOptionsMenu().items[0];
     expect(option.valueIndex).toBe(1);
     expect(option.values.map(({ value }) => value)).toEqual([0, 50, 100]);

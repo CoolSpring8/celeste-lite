@@ -2,12 +2,11 @@ import { describe, expect, test } from "bun:test";
 import {
   DASH_DISPLACEMENT_CONFIG,
   DisplacementBurstModel,
-  easeQuadOut,
   projectBurstToPostFx,
 } from "../../src/displacement/ripple.ts";
 
 describe("DisplacementBurstModel", () => {
-  test("starts a compact dash ripple at the burst center", () => {
+  test("starts at an eight-pixel radius and half strength", () => {
     const model = new DisplacementBurstModel();
     model.addBurst(120, 64);
 
@@ -15,25 +14,23 @@ describe("DisplacementBurstModel", () => {
 
     expect(burst.x).toBe(120);
     expect(burst.y).toBe(64);
-    expect(burst.radius).toBe(DASH_DISPLACEMENT_CONFIG.startRadius);
+    expect(burst.radius).toBe(8);
     expect(burst.ringWidth).toBe(DASH_DISPLACEMENT_CONFIG.ringWidth);
     expect(burst.amplitude).toBe(DASH_DISPLACEMENT_CONFIG.amplitude);
-    expect(burst.strength).toBe(DASH_DISPLACEMENT_CONFIG.strength);
+    expect(burst.strength).toBe(0.5);
   });
 
-  test("expands and fades with quad-out timing", () => {
+  test("the 8 to 64 pixel expansion is linear while only the strength uses QuadOut", () => {
     const model = new DisplacementBurstModel();
     model.addBurst(0, 0);
-    model.update(DASH_DISPLACEMENT_CONFIG.duration * 0.5);
-
-    const [burst] = model.shaderBursts();
-    const eased = easeQuadOut(0.5);
-
-    expect(burst.radius).toBeCloseTo(
-      DASH_DISPLACEMENT_CONFIG.startRadius +
-        (DASH_DISPLACEMENT_CONFIG.endRadius - DASH_DISPLACEMENT_CONFIG.startRadius) * eased,
-    );
-    expect(burst.strength).toBeCloseTo(DASH_DISPLACEMENT_CONFIG.strength * (1 - eased));
+    for (const [radius, strength] of [[22, 0.28125], [36, 0.125], [50, 0.03125]]) {
+      model.update(0.1);
+      const [burst] = model.shaderBursts();
+      expect(burst.radius).toBe(radius);
+      expect(burst.strength).toBe(strength);
+    }
+    model.update(0.1);
+    expect(model.shaderBursts()).toEqual([]);
   });
 
   test("expires old bursts and caps overlap", () => {

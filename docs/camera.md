@@ -39,6 +39,16 @@ phases, half strength, diagonal normalization and overlapping requests.
 
 ## Dash visuals
 
+[DashBegin](https://github.com/NoelFB/Celeste/blob/master/Source/Player/Player.cs#L3442-L3467)
+places a displacement burst at the center before changing the hitbox. Its
+radius grows from 8 to 64 game pixels in 0.4 s. Although the player passes
+two easing arguments, the [renderer](https://github.com/CelesteResearch/Shared/blob/8fe235b92062305a522772f3aec50dee44048355/src/Celeste.Game/Presentation/Effects/Displacement/DisplacementRendererPresentation.cs#L54-L77)
+sets only the alpha easing. The [burst](https://github.com/CelesteResearch/Shared/blob/8fe235b92062305a522772f3aec50dee44048355/src/Celeste.Simulation/Presentation/PostProcessing/Displacement/DisplacementBurst.cs#L33-L44)
+therefore expands linearly while strength falls as 0.5 × (1 − progress)².
+Renderers advance after entities on the press tick. At 60 Hz the radius
+holds at 10.33 pixels through three ticks of hitstop and reaches 12.67 on
+the first movement tick. The prototype keeps its own shader for the ring.
+
 The [slash and first trail](https://github.com/NoelFB/Celeste/blob/master/Source/Player/Player.cs#L3548-L3589)
 use the pose after ground-slide conversion and before the first movement.
 The [slash tests](../tests/model/dash-visuals.test.ts) check its world position

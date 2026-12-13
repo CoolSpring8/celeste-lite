@@ -340,7 +340,6 @@ export class GameScene extends Phaser.Scene {
   update(_time: number, delta: number): void {
     const presentationFrameDt = toFloat(this.clampedDeltaSeconds(delta));
     const simulationFrameDt = this.clampedRawDeltaSeconds(delta);
-    this.displacement.update(presentationFrameDt);
     this.gameplayEdgesConsumed = false;
     this.stepConfirmBuffer(toFloat(simulationFrameDt));
 
@@ -432,7 +431,7 @@ export class GameScene extends Phaser.Scene {
 
       const stepEffects = this.player.consumeEffects();
       const stepSnapshot = this.player.getSnapshot();
-      this.applyCameraEffects(stepSnapshot, stepEffects);
+      this.applyCameraEffects(stepEffects);
       const spike = this.world.collidesWithSpike(
         this.player.getHurtboxBounds(),
         stepSnapshot.vx,
@@ -519,7 +518,9 @@ export class GameScene extends Phaser.Scene {
   }
 
   private finishLevelStep(): void {
-    // Hitstop consumes a fixed step without running the level's raw clock.
+    // Renderers advance after entities, including on the tick that creates a burst.
+    // Hitstop consumes a fixed step without running either level effect.
+    this.displacement.update(this.fixedDt);
     this.cameraShake.update(this.fixedDt, this.gameOptions.screenShakeEffects);
     this.finishSimulationStep();
   }
@@ -1173,17 +1174,14 @@ export class GameScene extends Phaser.Scene {
     this.updateCamera(stepSnapshot, this.fixedDt);
     const stepEffects = this.player.consumeEffects();
     this.playerView.tick(stepSnapshot, stepEffects, this.fixedDt);
-    this.applyCameraEffects(stepSnapshot, stepEffects);
+    this.applyCameraEffects(stepEffects);
     effects.push(...stepEffects);
   }
 
-  private applyCameraEffects(
-    snapshot: ReturnType<Player["getSnapshot"]>,
-    effects: readonly PlayerEffect[],
-  ): void {
+  private applyCameraEffects(effects: readonly PlayerEffect[]): void {
     for (const effect of effects) {
       if (effect.type === "dash_begin") {
-        this.displacement.addBurst(snapshot.centerX, snapshot.centerY);
+        this.displacement.addBurst(effect.dashCenter.x, effect.dashCenter.y);
       } else if (effect.type === "dash_start" && effect.shakeDirection) {
         this.cameraShake.start(0.2, effect.shakeDirection);
       }

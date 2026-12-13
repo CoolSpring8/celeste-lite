@@ -1049,6 +1049,12 @@ export class Player extends Actor {
     this.vy = 0;
     this.dashDir = { x: 0, y: 0 };
 
+    // The displacement originates at the hitbox center before DashBegin changes the pose.
+    this.emit({
+      type: "dash_begin",
+      dashCenter: this.dashEffectCenter(),
+      dashColor: this.resolveDashTrailColor(),
+    });
     if (!this.onGround && this.ducking && this.canUnDuck()) {
       this.setDucking(false);
     } else if (this.dashPressCrouches || this.input.y === 1) {
@@ -1056,7 +1062,6 @@ export class Player extends Actor {
     }
     this.consumeDashPress();
 
-    this.emit({ type: "dash_begin", dashColor: this.resolveDashTrailColor() });
     this.requestFreeze(this.cfg.dash.freezeTime);
   }
 

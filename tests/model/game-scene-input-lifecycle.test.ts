@@ -417,21 +417,23 @@ describe("GameScene input edge lifecycle", () => {
     expect(inputs[1].jump).toBeTrue();
   });
 
-  test("fixed accumulator uses raw loop delta while presentation systems receive Phaser delta", async () => {
+  test("displacement follows the raw fixed accumulator while the iris receives Phaser delta", async () => {
     const scene = await createSceneHarness();
     const counters = installFixedStepGameplayStubs(scene);
-    let displacementDt = 0;
-    scene.displacement.update = (dt: number) => {
-      displacementDt = dt;
-    };
+    const displacementSteps: number[] = [];
+    scene.displacement.update = (dt: number) => displacementSteps.push(dt);
+    let irisDt = 0;
+    scene.advanceIntroIris = (dt: number) => { irisDt = dt; };
 
     (scene.game as { loop: { rawDelta: number } }).loop.rawDelta = 1000 / 120;
     (scene.update as (time: number, delta: number) => void)(0, 1000 / 60);
-    expect(displacementDt).toBeCloseTo(1 / 60, 5);
+    expect(irisDt).toBeCloseTo(1 / 60, 5);
+    expect(displacementSteps).toEqual([]);
     expect(counters.playerUpdates).toBe(0);
     expect(counters.worldUpdates).toBe(0);
 
     (scene.update as (time: number, delta: number) => void)(1000 / 120, 1000 / 60);
+    expect(displacementSteps).toEqual([SIMULATION_DT]);
     expect(counters.playerUpdates).toBe(1);
     expect(counters.worldUpdates).toBe(1);
   });

@@ -37,9 +37,11 @@ export type PlayerEffectType =
   | "land"
   | "respawn_pop";
 
+type DashCenterEffect = "dash_begin" | "dash_start";
+
 export type PlayerEffect = (
-  | { type: "dash_start"; dashCenter: Readonly<Vec2Like> }
-  | { type: Exclude<PlayerEffectType, "dash_start"> }
+  | { type: DashCenterEffect; dashCenter: Readonly<Vec2Like> }
+  | { type: Exclude<PlayerEffectType, DashCenterEffect> }
 ) & {
   dirX?: number;
   dirY?: number;
