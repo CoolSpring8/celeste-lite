@@ -37,6 +37,14 @@ first sample already has less than 0.2 s left and correctly peaks at two.
 [Regression traces](../tests/model/camera-shake.test.ts) cover both starting
 phases, half strength, diagonal normalization and overlapping requests.
 
+## Dash visuals
+
+The [slash and first trail](https://github.com/NoelFB/Celeste/blob/master/Source/Player/Player.cs#L3548-L3589)
+use the pose after ground-slide conversion and before the first movement.
+The [slash tests](../tests/model/dash-visuals.test.ts) check its world position
+and angle independently of the camera. A right dash starting at x = 208
+places the slash at 208 even though the player reaches 212 on the same tick.
+
 ## Follow and room changes
 
 [Player.Update](https://github.com/NoelFB/Celeste/blob/master/Source/Player/Player.cs#L1017-L1048)

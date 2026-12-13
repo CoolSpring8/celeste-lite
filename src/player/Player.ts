@@ -1298,6 +1298,8 @@ export class Player extends Actor {
 
     this.emit({
       type: "dash_start",
+      // The slide has selected the hitbox, but this tick's movement is still pending.
+      dashCenter: this.dashEffectCenter(),
       dirX: this.dashDir.x,
       dirY: this.dashDir.y,
       // DashCoroutine shakes along the committed aim before a ground slide
@@ -1896,6 +1898,11 @@ export class Player extends Actor {
 
   private resolveDashTrailColor(): number {
     return this.wasDashB ? COLORS.playerOneDash : COLORS.playerNoDash;
+  }
+
+  private dashEffectCenter(): Vec2Like {
+    const bounds = this.getHitboxBounds();
+    return { x: this.x, y: bounds.y + bounds.h * 0.5 };
   }
 
   private emitDashTrail(): void {

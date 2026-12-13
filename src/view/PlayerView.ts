@@ -557,7 +557,7 @@ export class PlayerView {
         case "dash_start":
           this.captureDashVisuals(snapshot, effect);
           this.emitDashCommitBurst(snapshot);
-          this.emitDashSlash(snapshot);
+          this.emitDashSlash(effect.dashCenter.x, effect.dashCenter.y);
           break;
         case "wall_bounce":
           this.squash(0.55, 1.5);
@@ -1105,9 +1105,7 @@ export class PlayerView {
     this.afterimages = [];
   }
 
-  private emitDashSlash(snapshot: PlayerSnapshot): void {
-    const cx = snapshot.centerX;
-    const cy = snapshot.centerY;
+  private emitDashSlash(cx: number, cy: number): void {
     this.dashSlashTimer = PLAYER_VISUALS.dashSlashLife;
     this.dashSlash
       .setPosition(cx, cy)

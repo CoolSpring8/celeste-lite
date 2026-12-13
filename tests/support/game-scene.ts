@@ -47,6 +47,7 @@ function phaserMock() {
       Math: {
         Clamp: (value: number, min: number, max: number) => Math.max(min, Math.min(max, value)),
         Linear: (from: number, to: number, t: number) => from + (to - from) * t,
+        RadToDeg: (radians: number) => radians * 180 / Math.PI,
         Vector2,
         Easing: {
           Cubic: {

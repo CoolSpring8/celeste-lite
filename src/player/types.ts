@@ -37,8 +37,10 @@ export type PlayerEffectType =
   | "land"
   | "respawn_pop";
 
-export interface PlayerEffect {
-  type: PlayerEffectType;
+export type PlayerEffect = (
+  | { type: "dash_start"; dashCenter: Readonly<Vec2Like> }
+  | { type: Exclude<PlayerEffectType, "dash_start"> }
+) & {
   dirX?: number;
   dirY?: number;
   shakeDirection?: Readonly<Vec2Like>;
@@ -52,7 +54,7 @@ export interface PlayerEffect {
   trailDrawW?: number;
   trailDrawH?: number;
   trailCrouched?: boolean;
-}
+};
 
 export interface PlayerSnapshot {
   x: number;
