@@ -25,6 +25,7 @@ export interface InputState {
 export type PlayerEffectType =
   | "bounce"
   | "dash_begin"
+  | "dash_drift"
   | "dash_trail"
   | "super"
   | "hyper"
@@ -37,7 +38,7 @@ export type PlayerEffectType =
   | "land"
   | "respawn_pop";
 
-type DashCenterEffect = "dash_begin" | "dash_start";
+type DashCenterEffect = "dash_begin" | "dash_start" | "dash_drift";
 
 export type PlayerEffect = (
   | { type: DashCenterEffect; dashCenter: Readonly<Vec2Like> }

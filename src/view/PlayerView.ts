@@ -209,20 +209,15 @@ export class PlayerView {
   private dynamicHairEnabled = DEFAULT_GAME_OPTIONS.dynamicHair;
   private hairPoints: HairPoint[] = [];
   private hairTime = 0;
-  private dashSlash: Phaser.GameObjects.Rectangle;
   private deathFlash: Phaser.GameObjects.Ellipse;
   private deathRecoilOrb: Phaser.GameObjects.Ellipse;
   private respawnAura: Phaser.GameObjects.Ellipse;
   private respawnCore: Phaser.GameObjects.Ellipse;
   private afterimages: Afterimage[] = [];
   private afterimagePool: GlyphSprite[] = [];
-  private dashParticleTimer = 0;
-  private dashSlashTimer = 0;
   private wallDustTimer = 0;
   private wasClimbing = false;
   private dashTrailColor: number = COLORS.playerOneDash;
-  private dashDirX = 1;
-  private dashDirY = 0;
   private introSparkTimer = 0;
   private hideLiveSprite = false;
   private deathFlashState: DeathFlashState | null = null;
@@ -232,7 +227,6 @@ export class PlayerView {
   private prevOnGround = false;
   private facing: PlayerSnapshot["facing"] = 1;
 
-  private dashEmitter: Phaser.GameObjects.Particles.ParticleEmitter;
   private wallEmitter: Phaser.GameObjects.Particles.ParticleEmitter;
   private deathEmitter: Phaser.GameObjects.Particles.ParticleEmitter;
   private respawnEmitter: Phaser.GameObjects.Particles.ParticleEmitter;
@@ -245,18 +239,6 @@ export class PlayerView {
     this.playerSprite = this.createGlyphSprite(5);
     this.respawnSprite = this.createGlyphSprite(6);
     this.respawnSprite.container.setVisible(false);
-
-    this.dashSlash = this.scene.add
-      .rectangle(
-        0,
-        0,
-        PLAYER_VISUALS.dashSlashLength,
-        PLAYER_VISUALS.dashSlashThickness,
-        0xffffff,
-      )
-      .setOrigin(0.5)
-      .setDepth(6)
-      .setVisible(false);
 
     this.deathFlash = this.scene.add
       .ellipse(0, 0, PLAYER_VISUALS.deathFlashSize, PLAYER_VISUALS.deathFlashSize, 0xffffff, 1)
@@ -277,23 +259,6 @@ export class PlayerView {
       .ellipse(0, 0, 10, 10, COLORS.dust, 1)
       .setDepth(6)
       .setVisible(false);
-
-    this.dashEmitter = this.scene.add.particles(0, 0, "pixel", {
-      speedX: 0,
-      speedY: 0,
-      lifespan: {
-        min: PLAYER_VISUALS.dashParticleLifeMinMs,
-        max: PLAYER_VISUALS.dashParticleLifeMaxMs,
-      },
-      quantity: 0,
-      scale: PLAYER_VISUALS.dashParticleScale,
-      alpha: { start: 1, end: 0 },
-      tint: COLORS.playerNoDash,
-      gravityY: PLAYER_VISUALS.dashParticleGravityY,
-      emitting: false,
-      blendMode: "NORMAL",
-    });
-    this.dashEmitter.setDepth(4);
 
     this.wallEmitter = this.scene.add.particles(0, 0, "pixel", {
       speedX: 0,
@@ -361,8 +326,7 @@ export class PlayerView {
     this.processEffects(snapshot, effects);
     this.processDuckStateTransition(snapshot);
     this.relaxScale(dt);
-    this.updateDashSlash(dt);
-    this.updateTrail(snapshot, dt);
+    this.updateContactDust(snapshot, dt);
 
     this.prevCrouched = snapshot.isCrouched;
     this.prevOnGround = snapshot.onGround;
@@ -412,12 +376,10 @@ export class PlayerView {
   destroy(): void {
     this.destroyGlyphSprite(this.playerSprite);
     this.destroyGlyphSprite(this.respawnSprite);
-    this.dashSlash.destroy();
     this.deathFlash.destroy();
     this.deathRecoilOrb.destroy();
     this.respawnAura.destroy();
     this.respawnCore.destroy();
-    this.dashEmitter.destroy();
     this.wallEmitter.destroy();
     this.deathEmitter.destroy();
     this.respawnEmitter.destroy();
@@ -452,14 +414,12 @@ export class PlayerView {
   }
 
   pauseEffects(): void {
-    this.dashEmitter.pause();
     this.wallEmitter.pause();
     this.deathEmitter.pause();
     this.respawnEmitter.pause();
   }
 
   resumeEffects(): void {
-    this.dashEmitter.resume();
     this.wallEmitter.resume();
     this.deathEmitter.resume();
     this.respawnEmitter.resume();
@@ -521,7 +481,7 @@ export class PlayerView {
           this.squash(PLAYER_VISUALS.jumpSquashX, PLAYER_VISUALS.jumpSquashY);
           break;
         case "dash_begin":
-          this.captureDashVisuals(snapshot, effect);
+          this.dashTrailColor = effect.dashColor ?? snapshot.hairColor;
           this.squash(0.72, 1.28);
           break;
         case "dash_trail":
@@ -550,11 +510,6 @@ export class PlayerView {
             PLAYER_VISUALS.wallJumpDustCount,
           );
           break;
-        case "dash_start":
-          this.captureDashVisuals(snapshot, effect);
-          this.emitDashCommitBurst(snapshot);
-          this.emitDashSlash(effect.dashCenter.x, effect.dashCenter.y);
-          break;
         case "wall_bounce":
           this.squash(0.55, 1.5);
           break;
@@ -577,7 +532,7 @@ export class PlayerView {
     }
   }
 
-  private updateTrail(snapshot: PlayerSnapshot, dt: number): void {
+  private updateContactDust(snapshot: PlayerSnapshot, dt: number): void {
     const climbing = snapshot.state === "climb";
     if (climbing && !this.wasClimbing) {
       this.emitWallDust(snapshot, snapshot.facing, 3, snapshot.top + 3);
@@ -602,20 +557,6 @@ export class PlayerView {
     } else {
       this.wallDustTimer = 0;
     }
-
-    const dashActive = this.isDashActive(snapshot);
-
-    if (!dashActive) {
-      this.dashParticleTimer = 0;
-      return;
-    }
-
-    this.dashParticleTimer -= dt;
-    if (this.dashParticleTimer <= 0) {
-      this.dashParticleTimer = PLAYER_VISUALS.dashParticleInterval;
-
-      this.emitDashParticles(snapshot, PLAYER_VISUALS.dashParticleCount, 45, 35);
-    }
   }
 
   private updateAfterimages(dt: number): void {
@@ -634,21 +575,6 @@ export class PlayerView {
       const fade = subFloat(1, Phaser.Math.Easing.Cubic.Out(a.progress));
       a.sprite.container.setAlpha(mulFloat(PLAYER_VISUALS.dashAfterimageAlpha, fade)).setVisible(true);
     }
-  }
-
-  private updateDashSlash(dt: number): void {
-    if (this.dashSlashTimer <= 0) {
-      this.dashSlash.setVisible(false);
-      return;
-    }
-
-    this.dashSlashTimer = Math.max(0, this.dashSlashTimer - dt);
-    const life = PLAYER_VISUALS.dashSlashLife;
-    const t = life > 0 ? this.dashSlashTimer / life : 0;
-    this.dashSlash
-      .setVisible(true)
-      .setAlpha(0.85 * t)
-      .setScale(1 + (1 - t) * 0.35, Phaser.Math.Linear(1.1, 0.75, 1 - t));
   }
 
   private updateDeathFlash(dt: number): void {
@@ -993,32 +919,6 @@ export class PlayerView {
     return Math.floor(this.hairTime * 1000 / intervalMs) % 2 === 1;
   }
 
-  private captureDashVisuals(snapshot: PlayerSnapshot, effect: PlayerEffect): void {
-    this.dashTrailColor = effect.dashColor ?? snapshot.hairColor;
-    this.dashEmitter.setParticleTint(this.dashTrailColor);
-
-    const dx = effect.dirX ?? snapshot.facing;
-    const dy = effect.dirY ?? 0;
-    const len = Math.hypot(dx, dy);
-    this.dashDirX = len > 0.0001 ? dx / len : snapshot.facing;
-    this.dashDirY = len > 0.0001 ? dy / len : 0;
-  }
-
-  private emitDashCommitBurst(snapshot: PlayerSnapshot): void {
-    this.emitDashParticles(snapshot, 2, 120, 45);
-  }
-
-  private emitDashParticles(snapshot: PlayerSnapshot, count: number, speed: number, spread: number): void {
-    // Setting a range on the emitter after creation doesn't change an active
-    // Phaser EmitterOp. Assign each spark its own velocity along the committed aim.
-    for (let i = 0; i < count; i++) {
-      const spark = this.dashEmitter.emitParticleAt(snapshot.centerX, snapshot.centerY, 1);
-      if (!spark) continue;
-      spark.velocityX = this.dashDirX * speed + (Math.random() * 2 - 1) * spread;
-      spark.velocityY = this.dashDirY * speed + (Math.random() * 2 - 1) * spread;
-    }
-  }
-
   private emitDeathBurst(snapshot: PlayerSnapshot, cx = snapshot.centerX, cy = snapshot.centerY): void {
     const count = PLAYER_VISUALS.deathParticleCount;
 
@@ -1092,25 +992,11 @@ export class PlayerView {
   }
 
   private clearAfterimages(): void {
-    this.dashParticleTimer = 0;
-    this.dashSlashTimer = 0;
-    this.dashSlash.setVisible(false);
     for (const afterimage of this.afterimages) {
       afterimage.sprite.container.setVisible(false);
       this.afterimagePool.push(afterimage.sprite);
     }
     this.afterimages = [];
-  }
-
-  private emitDashSlash(cx: number, cy: number): void {
-    this.dashSlashTimer = PLAYER_VISUALS.dashSlashLife;
-    this.dashSlash
-      .setPosition(cx, cy)
-      .setAngle(Phaser.Math.RadToDeg(Math.atan2(this.dashDirY, this.dashDirX)))
-      .setFillStyle(COLORS.dust, 1)
-      .setAlpha(0.85)
-      .setScale(1, 1.1)
-      .setVisible(true);
   }
 
   private ensurePixelTexture(): void {
@@ -1164,11 +1050,6 @@ export class PlayerView {
 
   private syncFacing(facing: PlayerSnapshot["facing"]): void {
     this.facing = facing;
-  }
-
-  private isDashActive(snapshot: PlayerSnapshot): boolean {
-    return snapshot.state === "dash" &&
-      (Math.abs(snapshot.vx) > 0.001 || Math.abs(snapshot.vy) > 0.001);
   }
 
   private resolveSqrt11Pose(snapshot: PlayerSnapshot): Sqrt11Pose {

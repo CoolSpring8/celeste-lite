@@ -1085,7 +1085,19 @@ export class Player extends Actor {
       }
     }
 
-    return this.hasJumpPress() && this.tryWallJump() ? "normal" : "dash";
+    if (this.hasJumpPress() && this.tryWallJump()) return "normal";
+    // Sample before movement, after jump cancels and any one-way nudge.
+    // The scene selects samples on its 20 ms particle clock.
+    if (this.vx !== 0 || this.vy !== 0) {
+      this.emit({
+        type: "dash_drift",
+        dashCenter: this.dashEffectCenter(),
+        dirX: this.dashDir.x,
+        dirY: this.dashDir.y,
+        dashColor: this.resolveDashTrailColor(),
+      });
+    }
+    return "dash";
   }
 
   // Since 1.2.2.4, a dash can be cancelled with the same climb jump as in

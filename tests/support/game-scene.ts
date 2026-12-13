@@ -109,7 +109,6 @@ export async function createSceneHarness(): Promise<InstanceType<GameSceneConstr
   };
   scene.cameras = { main: {} };
   scene.displacement = { update() {}, addBurst() {}, render() {} };
-  scene.refillEmitter = { pause() {}, resume() {} };
   scene.renderLighting = () => {};
   scene.updateHUD = () => {};
   scene.renderDebugOverlay = () => {};

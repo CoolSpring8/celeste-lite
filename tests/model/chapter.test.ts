@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import {
   buildChapter,
   chapterBlueprints,
@@ -31,7 +31,6 @@ async function enterRoom(room: LevelRoom, start = room.checkpoint!) {
     player: new Player(start.x, start.y, station.world),
     spawnX: start.x,
     spawnY: start.y,
-    refillEmitter: { pause() {}, resume() {}, setParticleTint() {}, emitParticleAt() {} },
     beginSpikeDeathRespawn() {
       throw Error("Hit a spike in " + room.id);
     },
@@ -180,20 +179,12 @@ describe("The Summit Lantern", () => {
   test("walks from the opening reveal to the lit lantern without a retry or repositioning", async () => {
     const scene = await createSceneHarness();
     const level = buildChapter();
-    let gems = 0;
+    const pickups = spyOn(scene.motion, "collect");
     const progress = new ChapterProgress(null);
     Object.assign(scene, level, {
       player: new Player(level.spawnX, level.spawnY, level.world),
       progress,
       currentRoom: level.rooms[0],
-      refillEmitter: {
-        pause() {},
-        resume() {},
-        setParticleTint() {},
-        emitParticleAt() {
-          gems++;
-        },
-      },
       beginSpikeDeathRespawn() {
         throw Error("Spike in " + scene.currentRoom.id);
       },
@@ -235,7 +226,7 @@ describe("The Summit Lantern", () => {
       }
     }
     expect([...visits]).toEqual(level.rooms.map((room) => room.id));
-    expect(gems).toBe(9);
+    expect(pickups).toHaveBeenCalledTimes(9);
     expect(progress.lit).toBeTrue();
     expect(scene.signalTime).toBe(0);
     // A lingering jump or movement press must not immediately start a replay.

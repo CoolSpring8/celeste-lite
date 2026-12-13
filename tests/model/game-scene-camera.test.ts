@@ -200,8 +200,6 @@ describe("GameScene camera scroll", () => {
     entity.x = scene.player.x;
     entity.y = scene.player.y - 4;
     scene.player.dashesLeft = 0;
-    scene.refillEmitter.setParticleTint = () => {};
-    scene.refillEmitter.emitParticleAt = () => {};
     runFrames(scene, 1);
     expect(entity.active).toBeFalse();
     expect(scene.freezeTimer).toBeGreaterThan(0);

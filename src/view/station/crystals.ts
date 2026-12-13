@@ -33,9 +33,6 @@ const colors = {
 function palette(type: RefillType) {
   return type === "max" ? colors.max : type > 1 ? colors.two : colors.one;
 }
-export function crystalTint(type: RefillType) {
-  return Number.parseInt(palette(type).T.slice(1), 16);
-}
 
 export function crystal(p: Brush, entity: RefillPickupEntity, time: number) {
   const { r, dot, glow, alpha } = p;

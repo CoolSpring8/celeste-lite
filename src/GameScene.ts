@@ -7,7 +7,7 @@ import { buildChapter, LANTERN_X, STATION_ROOMS, SUMMIT } from "./chapter/rooms"
 import { ChapterProgress } from "./chapter/progress";
 import { COMPLETION_DELAY, CompletionView } from "./view/CompletionView";
 import { StationView } from "./view/station/StationView";
-import { crystalTint } from "./view/station/crystals";
+import { MotionEffects } from "./view/motionEffects";
 import { EntityWorld } from "./entities/EntityWorld";
 import { Grid } from "./entities/core/Grid";
 import { Hitbox } from "./entities/core/Hitbox";
@@ -243,7 +243,8 @@ export class GameScene extends Phaser.Scene {
   private spawnWipe!: Phaser.GameObjects.Graphics;
   private introIris!: Phaser.GameObjects.Graphics;
   private hudText!: Phaser.GameObjects.Text;
-  private refillEmitter!: Phaser.GameObjects.Particles.ParticleEmitter;
+  private readonly motion = new MotionEffects();
+  private motionInk?: Phaser.GameObjects.Graphics;
   private lighting?: LightingSystem;
   private displacement!: DisplacementSystem;
   private deathRespawnSequence: DeathRespawnSequenceState | null = null;
@@ -307,20 +308,7 @@ export class GameScene extends Phaser.Scene {
     this.playerView = new PlayerView(this);
     this.playerView.setSolidOcclusionMask(this.playerSolidOcclusionMask);
     this.playerView.setDynamicHairEnabled(this.gameOptions.dynamicHair);
-    this.ensurePixelTexture();
-    this.refillEmitter = this.add.particles(0, 0, "pixel", {
-      speed: { min: 8, max: 36 },
-      angle: { min: 0, max: 360 },
-      lifespan: { min: 1200, max: 2400 },
-      quantity: 0,
-      scale: { start: 0.9, end: 0.05 },
-      alpha: { start: 0.45, end: 0 },
-      gravityY: 6,
-      emitting: false,
-      blendMode: "NORMAL",
-      tint: COLORS.playerOneDash,
-    });
-    this.refillEmitter.setDepth(4);
+    this.motionInk = this.add.graphics().setDepth(6);
 
     // The logical target is room-clamped. Phaser bounds would clip a
     // negative shake offset at the edge of the world during preRender.
@@ -451,7 +439,7 @@ export class GameScene extends Phaser.Scene {
 
       const stepEffects = this.player.consumeEffects();
       const stepSnapshot = this.player.getSnapshot();
-      this.applyCameraEffects(stepEffects);
+      this.applyStepEffects(stepEffects);
       const spike = this.world.collidesWithSpike(
         this.player.getHurtboxBounds(),
         stepSnapshot.vx,
@@ -539,6 +527,7 @@ export class GameScene extends Phaser.Scene {
     this.station?.render(this.simulationTime, this.currentRoom, this.signalTime ?? 0);
     const snapshot = this.player.getSnapshot();
     this.playerView.render(snapshot);
+    if (this.motionInk) this.motion.render(this.motionInk);
     this.renderLighting(snapshot);
     this.displacement.render();
     this.updateHUD(snapshot, effects);
@@ -608,6 +597,7 @@ export class GameScene extends Phaser.Scene {
   private advanceWorldFixedStep(): void {
     this.simulationTime = addFloat(this.simulationTime, this.fixedDt);
     this.world.update(this.fixedDt, this.simulationTime);
+    this.motion.step(this.fixedDt, this.simulationTime, this.player);
   }
 
   private advanceFreezeStep(): void {
@@ -722,7 +712,8 @@ export class GameScene extends Phaser.Scene {
     this.debugInputs = null;
     this.spawnWipe?.destroy();
     this.introIris?.destroy();
-    this.refillEmitter?.destroy();
+    this.motionInk?.destroy();
+    this.motionInk = undefined;
     this.lighting?.destroy();
     this.displacement?.destroy();
     this.completion?.destroy();
@@ -1044,6 +1035,7 @@ export class GameScene extends Phaser.Scene {
     this.controls.clearTransientState();
     this.resetGameplayInputSampling();
     this.playerView.resetDeathRespawn();
+    this.motion.clear();
     this.roomTransition = null;
     this.freezeTimer = 0;
     this.setFreezeEffectsPaused(false);
@@ -1235,16 +1227,17 @@ export class GameScene extends Phaser.Scene {
     this.updateCamera(stepSnapshot, this.fixedDt);
     const stepEffects = this.player.consumeEffects();
     this.playerView.tick(stepSnapshot, stepEffects, this.fixedDt);
-    this.applyCameraEffects(stepEffects);
+    this.applyStepEffects(stepEffects);
     effects.push(...stepEffects);
   }
 
-  private applyCameraEffects(effects: readonly PlayerEffect[]): void {
+  private applyStepEffects(effects: readonly PlayerEffect[]): void {
     for (const effect of effects) {
       if (effect.type === "dash_begin") {
         this.displacement.addBurst(effect.dashCenter.x, effect.dashCenter.y);
-      } else if (effect.type === "dash_start" && effect.shakeDirection) {
-        this.cameraShake.start(0.2, effect.shakeDirection);
+      } else if (effect.type === "dash_start" || effect.type === "dash_drift") {
+        this.motion.dash(effect);
+        if (effect.shakeDirection) this.cameraShake.start(0.2, effect.shakeDirection);
       }
     }
   }
@@ -1734,22 +1727,9 @@ export class GameScene extends Phaser.Scene {
 
     const player = this.player.getPlayerColliderBounds();
     const consumed = this.world.consumeTouchingRefills(player, (target) => this.player.tryRefill(target));
-    for (const refill of consumed) {
-      this.refillEmitter.setParticleTint(crystalTint(refill.type));
-      this.refillEmitter.emitParticleAt(refill.x, refill.visualY, 7);
-    }
+    for (const refill of consumed) this.motion.collect(refill);
 
     return consumed.length > 0 ? REFILL_CONSUME_FREEZE_TIME : 0;
-  }
-
-  private ensurePixelTexture(): void {
-    if (this.textures.exists("pixel")) return;
-
-    const g = this.add.graphics();
-    g.fillStyle(0xffffff, 1);
-    g.fillRect(0, 0, 2, 2);
-    g.generateTexture("pixel", 2, 2);
-    g.destroy();
   }
 
   private renderLighting(snapshot: ReturnType<Player["getSnapshot"]>): void {
@@ -2291,10 +2271,8 @@ export class GameScene extends Phaser.Scene {
 
     this.effectsPaused = shouldPause;
     if (shouldPause) {
-      this.refillEmitter.pause();
       this.playerView.pauseEffects();
     } else {
-      this.refillEmitter.resume();
       this.playerView.resumeEffects();
     }
   }

@@ -1,5 +1,28 @@
 # Camera reference checks
 
+## Dash and refill marks
+
+The [released player code](https://github.com/NoelFB/Celeste/blob/master/Source/Player/Player.cs#L3543-L3589)
+samples a moving dash once per 20 ms level interval, within two pixels
+of the player's center. The commit produces a white slash and a snapshot.
+The colored grains start on subsequent moving ticks. The existing snapshots,
+camera shake and displacement keep their own schedules.
+
+For details outside that release, the community [particle catalog](https://github.com/CelesteResearch/Shared/blob/8fe235b92062305a522772f3aec50dee44048355/src/Celeste.Game/Presentation/Particles/OriginalParticleCatalog.Load.cs#L98-L114)
+gives 10–20 px/s within 30° of the dash, 8 px/s² downward acceleration
+and 1–1.8 seconds of life. The [particle update](https://github.com/CelesteResearch/Shared/blob/8fe235b92062305a522772f3aec50dee44048355/src/Celeste.Simulation/Presentation/Particles/Simulation/ParticlePresentation.cs#L55-L96)
+alternates colors every 100 ms and fades in the last quarter of life.
+The [slash](https://github.com/CelesteResearch/Shared/blob/8fe235b92062305a522772f3aec50dee44048355/src/Celeste.Game/Gameplay/Effects/Slashes/OriginalSlashFxState.cs#L19-L51)
+drifts along the aim at 8 px/s for four 100 ms frames.
+
+After the [refill freeze and brief delay](https://github.com/CelesteResearch/Shared/blob/8fe235b92062305a522772f3aec50dee44048355/src/Celeste.Game/Gameplay/Collectibles/Refills/OriginalRefillState.cs#L164-L172),
+[two fans of five](https://github.com/CelesteResearch/Shared/blob/8fe235b92062305a522772f3aec50dee44048355/src/Celeste.Game/Gameplay/Collectibles/Refills/RefillPresentation.cs#L107-L137)
+spread perpendicular to travel from the pickup point. The [shatter settings](https://github.com/CelesteResearch/Shared/blob/8fe235b92062305a522772f3aec50dee44048355/src/Celeste.Game/Presentation/Particles/OriginalParticleCatalog.Load.cs#L351-L391)
+give them strong drag and a 250–400 ms lifetime. This game's
+[original pixel drawings](../src/view/motionEffects.ts) use a white contact
+flash, overlapping puffs that take on the refill color, and a tapered line
+that splits as it fades. The shapes and color progression are interpretations.
+
 ## Dash shake
 
 [Player.DashCoroutine](https://github.com/NoelFB/Celeste/blob/master/Source/Player/Player.cs#L3548-L3587)
