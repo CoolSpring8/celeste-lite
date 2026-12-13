@@ -57,6 +57,8 @@ export const PLAYER_VISUALS = {
   dashParticleSpeedMin: 10,
   dashParticleSpeedMax: 20,
   dashParticleGravityY: 10,
+  dashAfterimageLife: 1,
+  dashAfterimageAlpha: 0.75,
   dashSlashLife: 0.06,
   dashSlashLength: 12,
   dashSlashThickness: 1,

@@ -55,6 +55,14 @@ The [slash tests](../tests/model/dash-visuals.test.ts) check its world position
 and angle independently of the camera. A right dash starting at x = 208
 places the slash at 208 even though the player reaches 212 on the same tick.
 
+[CreateTrail](https://github.com/NoelFB/Celeste/blob/master/Source/Player/Player.cs#L1085-L1088)
+uses the [trail manager's default one-second lifetime](https://github.com/CelesteResearch/Shared/blob/8fe235b92062305a522772f3aec50dee44048355/src/Celeste.Simulation/Presentation/Effects/Trails/Lifecycle/TrailManagerState.cs#L129-L209).
+Each snapshot enters the scene on the next active tick. Its opacity is
+0.75 × (1 − progress)³, about 0.713 on its first visible tick and 0.094
+halfway through. With the press at frame 0, an uninterrupted right dash
+queues snapshots on frames 4, 9 and 14. The [view tests](../tests/model/dash-visuals.test.ts)
+check their independent fades, hitstop and expiry at 60 active ticks.
+
 ## Follow and room changes
 
 [Player.Update](https://github.com/NoelFB/Celeste/blob/master/Source/Player/Player.cs#L1017-L1048)

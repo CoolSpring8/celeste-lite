@@ -2,6 +2,7 @@ import Phaser from "phaser";
 import { COLORS, PLAYER_CONFIG, PLAYER_VISUALS } from "../constants";
 import { DEFAULT_GAME_OPTIONS } from "../options";
 import type { PlayerIntroStateSnapshot } from "../player/intro";
+import { addFloat, divFloat, mulFloat, subFloat } from "../player/math";
 import { PlayerEffect, PlayerSnapshot, PlayerSweatState } from "../player/types";
 import { sampleDeathEffect } from "./deathEffect";
 import { SQRT11_GLYPHS, type PixelRun, type Sqrt11Pose } from "./playerGlyph";
@@ -16,8 +17,7 @@ import { sampleStartIntro } from "./startIntro";
 
 interface Afterimage {
   sprite: GlyphSprite;
-  life: number;
-  maxLife: number;
+  progress: number;
 }
 
 interface GlyphSprite {
@@ -362,10 +362,11 @@ export class PlayerView {
         : stepHairChain(this.hairPoints, layout, dt);
     }
     this.updateIntroEffects(snapshot, dt);
+    // Trail snapshots join the scene on the tick after they were requested.
+    this.updateAfterimages(dt);
     this.processEffects(snapshot, effects);
     this.processDuckStateTransition(snapshot);
     this.relaxScale(dt);
-    this.updateAfterimages(dt);
     this.updateDashSlash(dt);
     this.updateTrail(snapshot, dt);
 
@@ -618,10 +619,11 @@ export class PlayerView {
   }
 
   private updateAfterimages(dt: number): void {
+    const step = divFloat(dt, PLAYER_VISUALS.dashAfterimageLife);
     for (let i = this.afterimages.length - 1; i >= 0; i--) {
       const a = this.afterimages[i];
-      a.life -= dt;
-      if (a.life <= 0) {
+      a.progress = addFloat(a.progress, step);
+      if (a.progress >= 1) {
         a.sprite.container.setVisible(false);
         this.afterimagePool.push(a.sprite);
         this.afterimages[i] = this.afterimages[this.afterimages.length - 1];
@@ -629,7 +631,8 @@ export class PlayerView {
         continue;
       }
 
-      a.sprite.container.alpha = a.life / a.maxLife;
+      const fade = subFloat(1, Phaser.Math.Easing.Cubic.Out(a.progress));
+      a.sprite.container.setAlpha(mulFloat(PLAYER_VISUALS.dashAfterimageAlpha, fade)).setVisible(true);
     }
   }
 
@@ -859,8 +862,8 @@ export class PlayerView {
 
     sprite.container
       .setPosition(x, y)
-      .setAlpha(0.55)
-      .setVisible(true)
+      .setAlpha(PLAYER_VISUALS.dashAfterimageAlpha)
+      .setVisible(false)
       .setScale(this.playerSprite.container.scaleX, this.playerSprite.container.scaleY);
     this.applyGlyphSprite(
       sprite,
@@ -873,11 +876,7 @@ export class PlayerView {
       color,
     );
 
-    this.afterimages.push({
-      sprite,
-      life: 0.14,
-      maxLife: 0.14,
-    });
+    this.afterimages.push({ sprite, progress: 0 });
   }
 
   private getAfterimageSprite(): GlyphSprite {

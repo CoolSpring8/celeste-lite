@@ -51,7 +51,7 @@ function phaserMock() {
         Vector2,
         Easing: {
           Cubic: {
-            Out: (t: number) => t,
+            Out: (t: number) => 1 - (1 - t) ** 3,
           },
         },
       },
