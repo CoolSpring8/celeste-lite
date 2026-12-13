@@ -33,7 +33,6 @@ import {
 import { StateMachine } from "./StateMachine";
 import { InputState, PlayerEffect, PlayerSnapshot, PlayerState, PlayerSweatState } from "./types";
 
-const EPSILON = 0.0001;
 const DASH_TRAIL_INTERVAL = toFloat(0.08);
 const HAIR_FLASH_DURATION = toFloat(0.12);
 const USED_HAIR_LERP_RATE = 6;
@@ -805,7 +804,8 @@ export class Player extends Actor {
 
     if (this.ducking) {
       if (this.onGround && input.y !== 1) {
-        if (!this.tryStand() && Math.abs(this.vx) <= EPSILON) {
+        // Friction can leave a tiny float speed for one tick before it stops.
+        if (!this.tryStand() && this.vx === 0) {
           this.tryDuckCorrection(dt);
         }
       }
@@ -1077,7 +1077,7 @@ export class Player extends Actor {
 
     // An updash prioritizes a wallbounce. Once only the attack timer
     // remains, grab can turn the same jump into a climb jump.
-    const dashingUp = this.state === "dash" && this.dashDir.y < -0.9;
+    const dashingUp = this.state === "dash" && this.isStraightUpDash();
     if (!dashingUp && this.facing === wall && this.input.grab && this.stamina > 0) {
       this.climbJump();
     } else if (dashingUp || this.isUpDashAttackActive()) {
@@ -1318,7 +1318,7 @@ export class Player extends Actor {
   private applyDashFloorSnap(): void {
     if (this.onGround) return;
     if (this.dashAttackTimer <= 0) return;
-    if (Math.abs(this.dashDir.y) > EPSILON) return;
+    if (this.dashDir.y !== 0) return;
 
     // Check the actual landing height, not the end of the probe inside the floor.
     for (let drop = 1; drop < this.cfg.dash.floorSnapDist; drop++) {
@@ -1361,7 +1361,7 @@ export class Player extends Actor {
       return true;
     }
 
-    if (Math.abs(this.vy) <= EPSILON && Math.abs(this.vx) > EPSILON) {
+    if (this.vy === 0 && this.vx !== 0) {
       for (let i = 1; i <= this.cfg.movement.dashCornerCorrection; i++) {
         for (const j of [1, -1]) {
           const yOffset = i * j;
@@ -1691,11 +1691,15 @@ export class Player extends Actor {
   }
 
   private isDownDiagonalDash(): boolean {
-    return Math.abs(this.dashDir.x) > EPSILON && this.dashDir.y > EPSILON;
+    return this.dashDir.x !== 0 && this.dashDir.y > 0;
+  }
+
+  private isStraightUpDash(): boolean {
+    return this.dashDir.x === 0 && this.dashDir.y === -1;
   }
 
   private isUpDashAttackActive(): boolean {
-    return this.dashAttackTimer > 0 && Math.abs(this.dashDir.x) <= EPSILON && this.dashDir.y < -0.9;
+    return this.dashAttackTimer > 0 && this.isStraightUpDash();
   }
 
   private checkStamina(): number {

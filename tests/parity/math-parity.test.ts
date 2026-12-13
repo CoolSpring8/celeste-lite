@@ -57,6 +57,10 @@ describe("Math parity helpers", () => {
   });
 
   test("dash direction snaps to Monocle eight-way float32 vectors", () => {
+    for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      expect(dashDirection(x, y, 1)).toEqual({ x, y });
+    }
+
     const diagonal = dashDirection(1, 1, 1);
     expect(diagonal.x).toBe(Math.fround(Math.cos(Math.PI / 4)));
     expect(diagonal.y).toBe(Math.fround(Math.sin(Math.PI / 4)));

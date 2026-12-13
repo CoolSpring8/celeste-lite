@@ -13,6 +13,30 @@ import {
 } from "../support/harness.ts";
 
 describe("Checklist mechanics", () => {
+  test("duck correction waits for horizontal speed to reach exactly zero", () => {
+    const specs: LevelEntitySpec[] = [{ kind: "solidTile", col: 15, row: 18 }];
+    withFloor(specs);
+    const world = buildWorld(specs);
+    for (const x of [-1, 1]) {
+      const player = createPlayerOnFloor(world, 124 - 10 * x);
+      step(player, makeInput({ x }), 2);
+      stepOnce(player, makeInput({ y: 1 }));
+      stepOnce(player, makeInput({ x }));
+      stepOnce(player, makeInput());
+      step(player, makeInput({ y: 1 }), 3);
+
+      // Friction leaves a tiny speed one pixel inside the low tunnel.
+      const inside = player.x;
+      expect(player.vx).toBe(x * 2 ** -19);
+      const stop = stepOnce(player, makeInput()).snapshot;
+      expect(stop.vx).toBe(0);
+      expect(stop.x).toBe(inside);
+      expect(stop.isCrouched).toBeTrue();
+      expect(stepOnce(player, makeInput()).snapshot.x).toBe(inside - x);
+      expect(stepOnce(player, makeInput()).snapshot.isCrouched).toBeFalse();
+    }
+  });
+
   test("the tick after walking off a rising support inherits stored lift speed", () => {
     const specs: LevelEntitySpec[] = [];
     withFloor(specs, 20, 0, 9);
