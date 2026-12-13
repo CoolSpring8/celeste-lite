@@ -1,25 +1,33 @@
 # celeste-lite
 
-`celeste-lite` is an unofficial TypeScript/Phaser browser prototype focused on studying Celeste-like player movement, input timing, room flow, assists, and small player-facing visual systems.
+`celeste-lite` is an unofficial, keyboard-first browser game built with TypeScript and Phaser. It pairs a study of Celeste-inspired movement and input timing with an original chapter, **The Summit Lantern**.
 
-It is a small programming study, not a full game, engine, or content recreation. It exists with respect for Celeste's design craft and for the technical material its creators have shared with the community.
+Guide √11 from Departure Hall through 19 rooms of machinery, observatories, broken bridges and snowy passes. Follow the brass arrows and light the lantern above the valley. **Practice** opens the four original movement rooms.
 
 This project is not affiliated with, endorsed by, or associated with Maddy Makes Games, Inc. or Extremely OK Games, Ltd. It does not include Celeste art, audio, maps, screenshots, commercial game files, or other official game assets.
 
-[![celeste-lite gameplay capture](docs/assets/celeste-lite-player-dash-320x180-60fps.webp)](https://coolspring8.github.io/celeste-lite/)
+[Play the published demo](https://coolspring8.github.io/celeste-lite/) or [run this checkout locally](#development).
 
-**Play the demo:** <https://coolspring8.github.io/celeste-lite/>
+![The Summit Lantern title, Departure Hall, a dash across Broken Viaduct and the Meridian observatory](docs/assets/summit-lantern.png)
 
-## What This Is
+## Playing The Summit Lantern
 
-- A Phaser 3 prototype with fixed-step platformer movement at a 320x180 pixel-art viewport.
-- A TypeScript implementation of Celeste-inspired player movement, including jump timing, dash states, climbing, stamina, refills, spikes, jump-throughs, room transitions, death/respawn flow, and pause/unpause timing.
-- A test-backed mechanics sandbox. The deeper technique coverage lives in [docs/tech-checklist.md](docs/tech-checklist.md).
-- A code-generated visual prototype. Player glyphs, particles, lighting, tiles, and transition effects are created locally rather than copied from Celeste assets.
+- Choose **Start Climb** with the arrow keys and press `C` or `Enter`. Each room has its own retry point.
+- On **Continue**, use Left and Right to revisit unlocked rooms. After the climb, **Select Room** offers the same choice. Starting over or visiting Practice keeps your highest checkpoint.
+- Progress and options are saved in this browser on this site. If storage is blocked, you can still play and revisit rooms during the session.
+- Warm or snowy edges mark solid ground. Mint decks let you jump through from below. A green crystal restores one dash and a pink crystal grants two.
+- For detailed movement techniques, see the [mechanics checklist](docs/tech-checklist.md).
+
+<details>
+<summary>Earlier movement sandbox footage</summary>
+
+![Early celeste-lite movement study](docs/assets/celeste-lite-player-dash-320x180-60fps.webp)
+
+</details>
 
 ## Scope
 
-The goal is to study and implement a narrow slice of Celeste-inspired movement and presentation in a browser-friendly TypeScript codebase. The project leans on reference-backed behavior when the released source material supports it, and keeps local approximations explicit when systems are missing or speculative.
+The chapter and Practice share one fixed-step movement system. The project uses the released technical material where available and documents local approximations.
 
 Non-goals:
 
@@ -30,7 +38,7 @@ Non-goals:
 
 ## Technical Notes
 
-The prototype runs at a 320x180 pixel-art viewport with 8px tiles, which mirrors Celeste's camera resolution and scale. This resolution integer-scales cleanly to common 16:9 display heights.
+The game runs at 60 simulation steps per second, with 8 px tiles and a 320×180 viewport. The standing collision box is 8×11 px. The larger √11 artwork is anchored at the feet. Code draws the scenery, glyphs, lights and particles. WebGL adds occluded light and dash distortion. Canvas retains the painted light and the same gameplay.
 
 The code is split around a few main responsibilities:
 
@@ -38,7 +46,8 @@ The code is split around a few main responsibilities:
 - `src/entities/`: Monocle-inspired entities, colliders, grids, tracker, hazards, refills, jump-throughs, and camera-related runtime objects.
 - `src/input/`: action-oriented virtual input model, keyboard binding normalization, button buffers, and newer-input resolution.
 - `src/GameScene.ts`: Phaser scene orchestration, fixed-step updates, room flow, pause menus, death/respawn sequences, camera behavior, lighting, and debug overlays.
-- `src/view/`: generated player glyph rendering, hair, particles, pause UI, intro/wipe effects, and death/respawn presentation.
+- `src/chapter/` defines the route, room geometry, checkpoints and progress.
+- `src/view/` draws the runner, movement cues, menus and transitions. `src/view/station/` paints the layered landscape, structures, terrain, weather and refills.
 - `tests/`: focused coverage for mechanics, parity constants, room behavior, input lifecycle, options, lighting, and visual models.
 
 ## Controls
@@ -80,7 +89,9 @@ bun test
 bun run build
 ```
 
-The build script runs `tsc --noEmit` before `vite build`, so TypeScript checking and the production bundle stay separate.
+The build script runs `tsc --noEmit` before `vite build`.
+
+With the development server running, open `/tests/webgl/station.html` to review the 19 rooms. Select one to play from its checkpoint or replay a recorded input sequence. **Full climb** and **Full climb on Canvas** run the same continuous route as the model test, using default assists and separate, temporary progress. The dash distortion check lives at `/tests/webgl/dash-displacement.html`.
 
 ## Credits and References
 
