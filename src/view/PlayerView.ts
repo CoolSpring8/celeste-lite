@@ -373,6 +373,15 @@ export class PlayerView {
     this.prevOnGround = snapshot.onGround;
   }
 
+  moveHairBy(dx: number, dy: number): void {
+    // TransitionTo disables hair simulation. Carry the existing shape with
+    // the player so the pan doesn't become a sudden pull on the next tick.
+    for (const point of this.hairPoints) {
+      point.x += dx;
+      point.y += dy;
+    }
+  }
+
   render(snapshot: PlayerSnapshot): void {
     this.syncFacing(snapshot.facing);
     // The first draw and a toggle while paused can precede a simulation tick.

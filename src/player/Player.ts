@@ -20,6 +20,7 @@ import {
   stepTimer,
   subFloat,
   toFloat,
+  type Vec2Like,
 } from "./math";
 import { Actor } from "./Actor";
 import {
@@ -605,9 +606,7 @@ export class Player extends Actor {
     this.tickExistingInputBuffers(toFloat(dt), input);
   }
 
-  onTransition(direction?: RoomDirection): void {
-    // The scene suspends player ticks during the scroll, so apply the
-    // BeforeUp/DownTransition rules here without aging dash attack.
+  beforeTransition(direction: RoomDirection): void {
     if (direction === "up") {
       this.vx = 0;
       this.varJumpSpeed = this.vy = toFloat(this.cfg.jump.speed);
@@ -622,10 +621,26 @@ export class Player extends Actor {
       this.autoJump = false;
       this.varJumpTimer = 0;
     }
+  }
 
+  transitionTo(target: Readonly<Vec2Like>, dt: number): void {
+    this.moveTowards(target, mulFloat(60, dt));
+    this.updateHairState(dt);
+    if (this.x === target.x && this.y === target.y) {
+      this.finishTransitionMovement();
+    }
+  }
+
+  private finishTransitionMovement(): void {
     this.clearMovementRemainders();
     this.vx = roundToEvenInt(this.vx);
     this.vy = roundToEvenInt(this.vy);
+  }
+
+  onTransition(direction?: RoomDirection): void {
+    // Model callers can still complete a transition without simulating a pan.
+    if (direction) this.beforeTransition(direction);
+    this.finishTransitionMovement();
     this.wallSlideTimer = toFloat(this.cfg.gravity.wallSlideTime);
     this.jumpGraceTimer = 0;
     this.forceMoveXTimer = 0;

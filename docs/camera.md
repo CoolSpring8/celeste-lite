@@ -36,3 +36,23 @@ first sample already has less than 0.2 s left and correctly peaks at two.
 
 [Regression traces](../tests/model/camera-shake.test.ts) cover both starting
 phases, half strength, diagonal normalization and overlapping requests.
+
+## Follow and room changes
+
+[Player.Update](https://github.com/NoelFB/Celeste/blob/master/Source/Player/Player.cs#L1017-L1048)
+follows on a player tick when control or forced updates are active. It does
+this before collision callbacks and room exits. The scene holds fractional
+coordinates between ticks, adds shake, then floors the result once for the
+world, lights and displacement.
+
+[Player.TransitionTo](https://github.com/NoelFB/Celeste/blob/master/Source/Player/Player.cs#L1548-L1622)
+moves each axis at up to 60 pixels per second while normal movement is
+suspended. The [community transition sequence](https://github.com/CelesteResearch/Shared/blob/8fe235b92062305a522772f3aec50dee44048355/src/Celeste.Game/Execution/Levels/Transitions/OriginalLevelTransitionSequence.cs#L95-L158)
+provides the entry padding, camera target and pan order. The first tick
+moves the player and holds the camera. A 0.65 s cubic ease-out follows.
+At 60 Hz the camera reaches its exact target on tick 37, once progress
+exceeds 90%. The transition ends on tick 40.
+
+The [camera tests](../tests/model/game-scene-camera.test.ts) check fixed-tick
+samples and rendering across frame rates. The [room entry tests](../tests/model/game-scene-room-entry.test.ts)
+exercise all four directions on the prototype's maps.

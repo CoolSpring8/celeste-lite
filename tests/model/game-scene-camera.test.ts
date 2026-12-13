@@ -2,38 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { SIMULATION_DT, VIEWPORT } from "../../src/constants.ts";
 import { CameraShake } from "../../src/camera/CameraShake.ts";
 import type { ProjectedDisplacementBurst } from "../../src/displacement/ripple.ts";
-import { parseLevel } from "../../src/level.ts";
 import { PauseMenuController } from "../../src/pause/menu.ts";
 import { Player } from "../../src/player/Player.ts";
-import { createSceneHarness, keyDown, keyUp, runFrames } from "../support/game-scene.ts";
+import { createCameraScene, keyDown, keyUp, runFrames } from "../support/game-scene.ts";
 
 describe("GameScene camera scroll", () => {
-  async function createCameraScene(x: number, y: number) {
-    const scene = await createSceneHarness();
-    const level = parseLevel();
-    Object.assign(scene, level);
-    scene.syncCurrentRoomToPoint(x, y);
-    scene.player = new Player(x, y, level.world);
-    scene.refills = [];
-    delete scene.updateCamera;
-    delete scene.projectCamera;
-    delete scene.updateRoomTransition;
-    scene.cameras.main = {
-      width: VIEWPORT.width,
-      height: VIEWPORT.height,
-      scrollX: 0,
-      scrollY: 0,
-      setScroll(x: number, y: number) {
-        this.scrollX = x;
-        this.scrollY = y;
-      },
-    };
-    scene.forceCameraSnap();
-    scene.updateCamera(scene.player.getSnapshot(), 0);
-    scene.projectCamera();
-    return scene;
-  }
-
   async function captureProjections(scene: Awaited<ReturnType<typeof createCameraScene>>) {
     const { DisplacementSystem } = await import("../../src/displacement/DisplacementSystem.ts");
     const lights: number[][] = [];
@@ -79,6 +52,7 @@ describe("GameScene camera scroll", () => {
     const { lights, frames } = await captureProjections(scene);
     scene.displacement.addBurst(300, 296);
     scene.player.x = 440;
+    scene.player.y = 320;
     expect(scene.tryStartRoomTransition(scene.player.getSnapshot())).toBeTrue();
     for (const hz of [30, 120, 120]) {
       runFrames(scene, 1, hz);
@@ -206,6 +180,7 @@ describe("GameScene camera scroll", () => {
     runFrames(scene, 3);
     expect(scene.cameras.main.scrollX).toBe(47);
     scene.player.x = 440;
+    scene.player.y = 320;
     expect(scene.tryStartRoomTransition(scene.player.getSnapshot())).toBeTrue();
     for (const x of [-1, 1, 1, 1, -1, -1, 1, 0]) {
       runFrames(scene, 1);
@@ -337,6 +312,7 @@ describe("GameScene camera scroll", () => {
   test("room exit captures the last player follow step before switching to the pan", async () => {
     const scene = await createCameraScene(208, 296);
     scene.player.x = 440;
+    scene.player.y = 320;
     runFrames(scene, 1);
     expect(scene.roomTransition?.direction).toBe("right");
     expect(scene.roomTransition?.fromScrollX).toBe(53.3194580078125);

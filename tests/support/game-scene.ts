@@ -1,7 +1,10 @@
 import { mock } from "bun:test";
+import { VIEWPORT } from "../../src/constants.ts";
 import { DEFAULT_KEY_BINDINGS, normalizeKeyBindings } from "../../src/input/keybindings.ts";
 import { PlayerControls } from "../../src/input/PlayerControls.ts";
+import { parseLevel } from "../../src/level.ts";
 import { DEFAULT_GAME_OPTIONS } from "../../src/options.ts";
+import { Player } from "../../src/player/Player.ts";
 
 type GameSceneConstructor = typeof import("../../src/GameScene.ts").GameScene;
 
@@ -98,6 +101,7 @@ export async function createSceneHarness(): Promise<InstanceType<GameSceneConstr
   scene.playerView = {
     render() {},
     tick() {},
+    moveHairBy() {},
     advanceDeathRespawn() {},
     pauseEffects() {},
     resumeEffects() {},
@@ -113,6 +117,32 @@ export async function createSceneHarness(): Promise<InstanceType<GameSceneConstr
   scene.updateRoomTransition = () => {};
   scene.updateCamera = () => {};
   scene.projectCamera = () => {};
+  return scene;
+}
+
+export async function createCameraScene(x: number, y: number) {
+  const scene = await createSceneHarness();
+  const level = parseLevel();
+  Object.assign(scene, level);
+  scene.syncCurrentRoomToPoint(x, y);
+  scene.player = new Player(x, y, level.world);
+  scene.refills = [];
+  delete scene.updateCamera;
+  delete scene.projectCamera;
+  delete scene.updateRoomTransition;
+  scene.cameras.main = {
+    width: VIEWPORT.width,
+    height: VIEWPORT.height,
+    scrollX: 0,
+    scrollY: 0,
+    setScroll(x: number, y: number) {
+      this.scrollX = x;
+      this.scrollY = y;
+    },
+  };
+  scene.forceCameraSnap();
+  scene.updateCamera(scene.player.getSnapshot(), 0);
+  scene.projectCamera();
   return scene;
 }
 

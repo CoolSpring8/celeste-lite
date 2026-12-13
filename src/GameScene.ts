@@ -53,9 +53,10 @@ import {
   stepTimer,
   subFloat,
   toFloat,
+  type Vec2Like,
 } from "./player/math";
 import { Player } from "./player/Player";
-import { InputState, PlayerEffect } from "./player/types";
+import { InputState, PlayerEffect, PlayerSnapshot } from "./player/types";
 import { InputHistoryView } from "./view/InputHistoryView";
 import { PauseOverlay } from "./view/PauseOverlay";
 import { PlayerView } from "./view/PlayerView";
@@ -79,6 +80,8 @@ interface RefillView {
   body: Phaser.GameObjects.Rectangle;
 }
 
+type CameraSubject = Pick<PlayerSnapshot, "x" | "y" | "left" | "right" | "top">;
+
 interface CameraScrollBounds {
   minX: number;
   maxX: number;
@@ -90,6 +93,7 @@ interface RoomTransitionState {
   from: LevelRoom;
   to: LevelRoom;
   direction: RoomDirection;
+  playerTo: Vec2Like;
   cameraProgress: number | null;
   fromScrollX: number;
   fromScrollY: number;
@@ -122,6 +126,8 @@ interface IntroIrisState {
 const CAMERA_SMOOTH_BASE = toFloat(0.01);
 const CAMERA_BOOST_UPWARD_MAX_Y_OFFSET = 48;
 const ROOM_TRANSITION_DURATION = toFloat(0.65);
+const ROOM_ENTRY_PADDING = 4;
+const ROOM_DOWN_ENTRY_PADDING = 12;
 const ROOM_TOP_CLIMB_MARGIN = 8;
 const TILE_TEXTURE_KEY = "level-tiles";
 const TILE_EDGE_HEIGHT = Math.max(1, Math.round(WORLD.tile * 0.125));
@@ -1203,13 +1209,21 @@ export class GameScene extends Phaser.Scene {
     if (nextRoom === null) {
       return false;
     }
+    if (direction === "down" && this.world.collideSolidAt(
+      snapshot.left, snapshot.top + 4, snapshot.hitboxW, snapshot.hitboxH,
+    )) {
+      return false;
+    }
 
+    this.player.beforeTransition(direction);
     const camera = this.world.cameraController;
-    const target = this.computeCameraTarget(snapshot, nextRoom);
+    const playerTo = this.roomEntryTarget(snapshot, nextRoom, direction);
+    const target = this.computeCameraTarget(playerTo, nextRoom);
     this.roomTransition = {
       from: this.currentRoom,
       to: nextRoom,
       direction,
+      playerTo,
       cameraProgress: null,
       fromScrollX: camera.x,
       fromScrollY: camera.y,
@@ -1278,10 +1292,12 @@ export class GameScene extends Phaser.Scene {
   ): RoomDirection | null {
     const bounds = this.currentRoom.bounds;
 
-    if (snapshot.centerX < bounds.x) return "left";
-    if (snapshot.centerX >= bounds.x + bounds.w) return "right";
+    if (snapshot.top >= bounds.y && snapshot.bottom < bounds.y + bounds.h) {
+      if (snapshot.left < bounds.x) return "left";
+      if (snapshot.right > bounds.x + bounds.w) return "right";
+    }
     if (snapshot.centerY < bounds.y) return "up";
-    if (snapshot.centerY >= bounds.y + bounds.h) return "down";
+    if (snapshot.bottom > bounds.y + bounds.h) return "down";
     return null;
   }
 
@@ -1296,6 +1312,34 @@ export class GameScene extends Phaser.Scene {
     return snapshot.centerX;
   }
 
+  private roomEntryTarget(
+    snapshot: PlayerSnapshot,
+    room: LevelRoom,
+    direction: RoomDirection,
+  ): CameraSubject {
+    // Advance the feet only as far as needed to enter the padded room.
+    // Right and bottom bounds are exclusive, so their last pixel is one less.
+    const bounds = room.bounds;
+    const lastX = bounds.x + bounds.w - 1;
+    const lastY = bounds.y + bounds.h - 1;
+    let { x, y } = snapshot;
+    if (direction === "up") {
+      y = Math.min(y, lastY - ROOM_ENTRY_PADDING);
+    } else if (direction === "down") {
+      y = Math.max(y, bounds.y + ROOM_DOWN_ENTRY_PADDING);
+    } else {
+      x = direction === "right"
+        ? Math.max(x, bounds.x + ROOM_ENTRY_PADDING)
+        : Math.min(x, lastX - ROOM_ENTRY_PADDING);
+      y = Math.min(y, lastY);
+    }
+
+    // GetFullCameraTargetAt also evaluates killboxes at the destination.
+    const dx = x - snapshot.x;
+    const dy = y - snapshot.y;
+    return { x, y, left: snapshot.left + dx, right: snapshot.right + dx, top: snapshot.top + dy };
+  }
+
   private updateRoomTransition(dt: number): void {
     const transition = this.roomTransition;
     if (transition === null) {
@@ -1303,6 +1347,10 @@ export class GameScene extends Phaser.Scene {
     }
 
     this.syncRefillViews();
+
+    const { x, y } = this.player;
+    this.player.transitionTo(transition.playerTo, dt);
+    this.playerView.moveHairBy(this.player.x - x, this.player.y - y);
 
     // The transition coroutine yields once before its first camera step.
     const t = transition.cameraProgress === null
@@ -1324,7 +1372,7 @@ export class GameScene extends Phaser.Scene {
     this.currentRoom = transition.to;
     this.roomTransition = null;
     this.setCheckpoint(this.currentRoom);
-    this.player.onTransition(transition.direction);
+    this.player.onTransition();
     this.forceCameraSnapNextFrame = false;
   }
 
@@ -1390,7 +1438,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private computeCameraTarget(
-    snapshot: ReturnType<Player["getSnapshot"]>,
+    snapshot: CameraSubject,
     room: LevelRoom,
   ): Phaser.Math.Vector2 {
     const controller = this.world.cameraController;
@@ -1435,7 +1483,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private applyKillboxSafety(
-    snapshot: ReturnType<Player["getSnapshot"]>,
+    snapshot: CameraSubject,
     targetY: number,
     minY: number,
     maxY: number,

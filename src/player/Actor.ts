@@ -1,7 +1,7 @@
 import { Entity } from "../entities/core/Entity";
 import { CollisionWorld } from "../entities/CollisionWorld";
 import type { Aabb } from "../entities/types";
-import { addFloat, roundToEvenInt, sign, subFloat } from "./math";
+import { addFloat, approach, roundToEvenInt, sign, subFloat, type Vec2Like } from "./math";
 
 export abstract class Actor extends Entity {
   protected readonly world: CollisionWorld;
@@ -14,11 +14,11 @@ export abstract class Actor extends Entity {
     this.world = world;
   }
 
-  protected moveH(amount: number): boolean {
+  protected moveH(amount: number, handleCollision = true): boolean {
     this.remX = addFloat(this.remX, amount);
     const move = roundToEvenInt(this.remX);
     this.remX = subFloat(this.remX, move);
-    return this.moveHExact(move);
+    return this.moveHExact(move, handleCollision);
   }
 
   protected moveV(amount: number, handleCollision = true): boolean {
@@ -26,6 +26,15 @@ export abstract class Actor extends Entity {
     const move = roundToEvenInt(this.remY);
     this.remY = subFloat(this.remY, move);
     return this.moveVExact(move, handleCollision);
+  }
+
+  protected moveTowards(target: Readonly<Vec2Like>, maxAmount: number): void {
+    // MoveTowardsX/Y approach the exact position, including subpixel carry.
+    // Transition motion respects tiles without firing gameplay callbacks.
+    const x = addFloat(this.x, this.remX);
+    const y = addFloat(this.y, this.remY);
+    this.moveH(subFloat(approach(x, target.x, maxAmount), x), false);
+    this.moveV(subFloat(approach(y, target.y, maxAmount), y), false);
   }
 
   protected moveHExact(move: number, handleCollision = true): boolean {
