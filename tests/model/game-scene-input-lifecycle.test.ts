@@ -416,10 +416,8 @@ describe("GameScene input edge lifecycle", () => {
     const scene = await createSceneHarness();
     const counters = installFixedStepGameplayStubs(scene);
     let displacementDt = 0;
-    scene.displacement = {
-      update(dt: number) {
-        displacementDt = dt;
-      },
+    scene.displacement.update = (dt: number) => {
+      displacementDt = dt;
     };
 
     (scene.game as { loop: { rawDelta: number } }).loop.rawDelta = 1000 / 120;

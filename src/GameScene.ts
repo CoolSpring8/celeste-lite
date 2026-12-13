@@ -294,8 +294,6 @@ export class GameScene extends Phaser.Scene {
     const camera = this.cameras.main;
     camera.roundPixels = true;
     camera.setBounds(0, 0, this.world.cols * WORLD.tile, this.world.rows * WORLD.tile);
-    this.forceCameraSnap();
-    this.updateCamera(this.player.getSnapshot(), 0);
 
     const kb = this.input.keyboard!;
     kb.on("keydown", this.onKeyDown, this);
@@ -319,13 +317,8 @@ export class GameScene extends Phaser.Scene {
 
     this.pauseOverlay = new PauseOverlay(this);
     this.spawnInitialPlayer();
-    const snapshot = this.player.getSnapshot();
-    this.playerView.render(snapshot);
-    this.renderLighting(snapshot);
-    this.updateHUD(snapshot, []);
-    this.renderDebugOverlay(snapshot);
-    this.renderSpawnWipe();
-    this.renderIntroIris(snapshot);
+    this.updateCamera(this.player.getSnapshot(), 0);
+    this.renderFrame();
   }
 
   update(_time: number, delta: number): void {
@@ -346,13 +339,7 @@ export class GameScene extends Phaser.Scene {
 
     if (this.pauseMenu.isOpen) {
       this.updatePauseInput();
-      let snapshot = this.player.getSnapshot();
-      this.playerView.render(snapshot);
-      this.renderLighting(snapshot);
-      this.updateHUD(snapshot, []);
-      this.renderDebugOverlay(snapshot);
-      this.renderSpawnWipe();
-      this.renderIntroIris(snapshot);
+      this.renderFrame();
       const current = this.pauseMenu.current;
       if (current) {
         this.pauseOverlay.render(current, this.captureKeyBindingAction);
@@ -376,7 +363,7 @@ export class GameScene extends Phaser.Scene {
     // Recovery, respawn and gameplay can share a frame. Add its time only once.
     this.accumulateFrameTime(simulationFrameDt);
     if (this.unpauseRecovery.active && this.advanceUnpauseRecovery()) {
-      this.renderPassiveFrame();
+      this.renderFrame();
       this.clearTransientKeyEdges();
       return;
     }
@@ -385,26 +372,14 @@ export class GameScene extends Phaser.Scene {
 
     if (this.roomTransition) {
       this.advanceRoomTransition();
-      let snapshot = this.player.getSnapshot();
-      this.playerView.render(snapshot);
-      this.renderLighting(snapshot);
-      this.updateHUD(snapshot, effects);
-      this.renderDebugOverlay(snapshot);
-      this.clearSpawnWipe();
-      this.renderIntroIris(snapshot);
+      this.renderFrame(effects);
       return;
     }
 
     if (this.deathRespawnSequence !== null) {
       this.advanceDeathRespawn(effects);
       if (this.deathRespawnSequence !== null) {
-        const snapshot = this.player.getSnapshot();
-        this.playerView.render(snapshot);
-        this.renderLighting(snapshot);
-        this.updateHUD(snapshot, effects);
-        this.renderDebugOverlay(snapshot);
-        this.renderSpawnWipe();
-        this.renderIntroIris(snapshot);
+        this.renderFrame(effects);
         this.clearTransientKeyEdges();
         return;
       }
@@ -412,13 +387,7 @@ export class GameScene extends Phaser.Scene {
 
     if (this.player.timePaused) {
       this.advancePlayerOnly(effects);
-      const snapshot = this.player.getSnapshot();
-      this.playerView.render(snapshot);
-      this.renderLighting(snapshot);
-      this.updateHUD(snapshot, effects);
-      this.renderDebugOverlay(snapshot);
-      this.clearSpawnWipe();
-      this.renderIntroIris(snapshot);
+      this.renderFrame(effects);
       return;
     }
 
@@ -484,17 +453,24 @@ export class GameScene extends Phaser.Scene {
       this.accumulator = 0;
     }
 
-    const snapshot = this.player.getSnapshot();
-    this.playerView.render(snapshot);
-    this.renderLighting(snapshot);
-
-    this.updateHUD(snapshot, effects);
-    this.renderDebugOverlay(snapshot);
-    this.clearSpawnWipe();
-    this.renderIntroIris(snapshot);
+    this.renderFrame(effects);
     if (this.gameplayEdgesConsumed) {
       this.clearTransientKeyEdges();
     }
+  }
+
+  private renderFrame(effects: PlayerEffect[] = []): void {
+    // Project once after the last fixed step. Every screen-space effect
+    // must see the same scroll that Phaser will use for the world.
+    this.projectCamera();
+    const snapshot = this.player.getSnapshot();
+    this.playerView.render(snapshot);
+    this.renderLighting(snapshot);
+    this.displacement.render();
+    this.updateHUD(snapshot, effects);
+    this.renderDebugOverlay(snapshot);
+    this.renderSpawnWipe();
+    this.renderIntroIris(snapshot);
   }
 
   private clampedDeltaSeconds(deltaMs: number): number {
@@ -1391,6 +1367,10 @@ export class GameScene extends Phaser.Scene {
     const camera = this.world.cameraController;
     camera.x = toFloat(x);
     camera.y = toFloat(y);
+  }
+
+  private projectCamera(): void {
+    const camera = this.world.cameraController;
     this.cameras.main.setScroll(Math.floor(camera.x), Math.floor(camera.y));
   }
 
@@ -2266,20 +2246,6 @@ export class GameScene extends Phaser.Scene {
 
   private stopScreenShake(): void {
     this.cameras.main.resetFX();
-  }
-
-  private renderPassiveFrame(): void {
-    const snapshot = this.player.getSnapshot();
-    this.playerView.render(snapshot);
-    this.renderLighting(snapshot);
-    this.updateHUD(snapshot, []);
-    this.renderDebugOverlay(snapshot);
-    if (this.deathRespawnSequence !== null) {
-      this.renderSpawnWipe();
-    } else {
-      this.clearSpawnWipe();
-    }
-    this.renderIntroIris(snapshot);
   }
 
   private advanceUnpauseRecovery(): boolean {

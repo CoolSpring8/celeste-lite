@@ -103,7 +103,7 @@ export async function createSceneHarness(): Promise<InstanceType<GameSceneConstr
     resumeEffects() {},
   };
   scene.cameras = { main: {} };
-  scene.displacement = { update() {} };
+  scene.displacement = { update() {}, addBurst() {}, render() {} };
   scene.refillEmitter = { pause() {}, resume() {} };
   scene.renderLighting = () => {};
   scene.updateHUD = () => {};
@@ -112,7 +112,7 @@ export async function createSceneHarness(): Promise<InstanceType<GameSceneConstr
   scene.clearSpawnWipe = () => {};
   scene.updateRoomTransition = () => {};
   scene.updateCamera = () => {};
-  scene.renderPassiveFrame = () => {};
+  scene.projectCamera = () => {};
   return scene;
 }
 

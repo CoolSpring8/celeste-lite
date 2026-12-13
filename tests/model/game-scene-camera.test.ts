@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { SIMULATION_DT } from "../../src/constants.ts";
+import { SIMULATION_DT, VIEWPORT } from "../../src/constants.ts";
+import type { ProjectedDisplacementBurst } from "../../src/displacement/ripple.ts";
 import { parseLevel } from "../../src/level.ts";
 import { Player } from "../../src/player/Player.ts";
 import { createSceneHarness, keyDown, keyUp, runFrames } from "../support/game-scene.ts";
@@ -13,8 +14,11 @@ describe("GameScene camera scroll", () => {
     scene.player = new Player(x, y, level.world);
     scene.refills = [];
     delete scene.updateCamera;
+    delete scene.projectCamera;
     delete scene.updateRoomTransition;
     scene.cameras.main = {
+      width: VIEWPORT.width,
+      height: VIEWPORT.height,
       scrollX: 0,
       scrollY: 0,
       setScroll(x: number, y: number) {
@@ -24,8 +28,66 @@ describe("GameScene camera scroll", () => {
     };
     scene.forceCameraSnap();
     scene.updateCamera(scene.player.getSnapshot(), 0);
+    scene.projectCamera();
     return scene;
   }
+
+  async function captureProjections(scene: Awaited<ReturnType<typeof createCameraScene>>) {
+    const { DisplacementSystem } = await import("../../src/displacement/DisplacementSystem.ts");
+    const lights: number[][] = [];
+    const frames: ProjectedDisplacementBurst[][] = [];
+    const pipeline = {
+      setBursts(bursts: ProjectedDisplacementBurst[]) { frames.push(bursts); },
+    };
+    scene.game.renderer = { type: "WEBGL", pipelines: { addPostPipeline() {} } };
+    Object.assign(scene.cameras.main, {
+      setPostPipeline() {},
+      getPostPipeline: () => pipeline,
+    });
+    scene.displacement = new DisplacementSystem(scene);
+    frames.length = 0;
+    delete scene.renderLighting;
+    scene.lighting = {
+      render(camera: { scrollX: number; scrollY: number }) {
+        lights.push([camera.scrollX, camera.scrollY]);
+      },
+    };
+    return { lights, frames };
+  }
+
+  test("a fresh dash ripple and lighting share the final scroll of a catch-up frame", async () => {
+    const scene = await createCameraScene(208, 296);
+    const { lights, frames } = await captureProjections(scene);
+    scene.setCameraOffset(60, 60);
+    scene.onKeyDown(keyDown("KeyK"));
+    runFrames(scene, 1, 30);
+    const { scrollX, scrollY } = scene.cameras.main;
+    expect(scrollX).toBeGreaterThan(48);
+    expect(scrollY).toBeGreaterThan(240);
+    expect(lights).toEqual([[scrollX, scrollY]]);
+    expect(frames).toHaveLength(1);
+    const burst = frames[0][0];
+    expect(burst.radius).toBe(2); // Created during this frame, still at age zero.
+    expect(burst.screenX).toBe(burst.x - scrollX);
+    expect(burst.screenY).toBe(VIEWPORT.height - (burst.y - scrollY));
+  });
+
+  test("an existing ripple follows each room pan render, even between simulation ticks", async () => {
+    const scene = await createCameraScene(208, 296);
+    const { lights, frames } = await captureProjections(scene);
+    scene.displacement.addBurst(300, 296);
+    scene.player.x = 440;
+    expect(scene.tryStartRoomTransition(scene.player.getSnapshot())).toBeTrue();
+    for (const hz of [30, 120, 120]) {
+      runFrames(scene, 1, hz);
+      const { scrollX, scrollY } = scene.cameras.main;
+      expect(lights.at(-1)).toEqual([scrollX, scrollY]);
+      expect(frames.at(-1)?.[0].screenX).toBe(300 - scrollX);
+    }
+    expect(frames).toHaveLength(3);
+    expect(lights[0]).toEqual(lights[1]);
+    expect(lights[2][0]).toBeGreaterThan(lights[1][0]);
+  });
 
   test("running to the same stop from either side retains subpixels across renders", async () => {
     async function runToStop(startX: number, key: string, hz: number) {
@@ -206,6 +268,7 @@ describe("GameScene camera scroll", () => {
     scene.setCameraAnchor(40.75, 255.875, 1, 1);
     scene.forceCameraSnap();
     scene.updateCamera(scene.player.getSnapshot(), 0);
+    scene.projectCamera();
     expect([camera.scrollX, camera.scrollY]).toEqual([40, 255]);
 
     scene.player.x = 440;
@@ -214,10 +277,12 @@ describe("GameScene camera scroll", () => {
     const transition = scene.roomTransition!;
     expect([transition.fromScrollX, transition.fromScrollY]).toEqual([40.75, 255.875]);
     scene.updateRoomTransition(transition.duration / 2);
+    scene.projectCamera();
     expect(position.x).toBeGreaterThan(40.75);
     expect(position.x).toBeLessThan(450.5);
     expect([camera.scrollX, camera.scrollY]).toEqual([Math.floor(position.x), Math.floor(position.y)]);
     scene.updateRoomTransition(transition.duration / 2);
+    scene.projectCamera();
     expect([position.x, position.y]).toEqual([450.5, 258.25]);
     expect([camera.scrollX, camera.scrollY]).toEqual([450, 258]);
   });

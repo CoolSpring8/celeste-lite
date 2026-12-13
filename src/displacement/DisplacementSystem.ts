@@ -109,26 +109,24 @@ export class DisplacementSystem {
   constructor(private readonly scene: Phaser.Scene, camera = scene.cameras.main) {
     this.camera = camera;
     this.pipeline = this.installPipeline();
-    this.syncPipeline();
+    this.render();
   }
 
   addBurst(x: number, y: number): void {
     if (this.pipeline === null) return;
 
     this.model.addBurst(x, y);
-    this.syncPipeline();
   }
 
   update(dt: number): void {
     if (this.pipeline === null) return;
 
     this.model.update(dt);
-    this.syncPipeline();
   }
 
   clear(): void {
     this.model.clear();
-    this.syncPipeline();
+    this.render();
   }
 
   destroy(): void {
@@ -152,7 +150,7 @@ export class DisplacementSystem {
       : (pipeline as DashDisplacementPipeline | null);
   }
 
-  private syncPipeline(): void {
+  render(): void {
     if (this.pipeline === null) return;
 
     const bursts = this.model.shaderBursts().map((burst) => projectBurstToPostFx(burst, this.camera));
