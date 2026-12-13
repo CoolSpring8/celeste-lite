@@ -5,6 +5,7 @@ import {
   buildWorld,
   createPlayer,
   createPlayerOnFloor,
+  DT,
   makeInput,
   step,
   stepOnce,
@@ -122,7 +123,7 @@ describe("Transition behavior", () => {
     internals.dashPressCrouches = true;
 
     for (let frame = 0; frame < 5; frame++) {
-      player.tickInputBuffers(1 / 60, { jump: true, dash: false, crouchDash: true });
+      player.tickInputBuffers(DT, { jump: true, dash: false, crouchDash: true });
     }
 
     expect(internals.jumpPressBufferTimer).toBe(0);
@@ -143,7 +144,7 @@ describe("Transition behavior", () => {
     internals.dashPressBufferTimer = PLAYER_CONFIG.input.dashBufferTime;
     internals.dashPressCrouches = true;
 
-    player.tickInputBuffers(1 / 60, { jump: false, dash: false, crouchDash: false });
+    player.tickInputBuffers(DT, { jump: false, dash: false, crouchDash: false });
 
     expect(internals.jumpPressBufferTimer).toBe(0);
     expect(internals.dashPressBufferTimer).toBe(0);

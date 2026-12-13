@@ -34,14 +34,14 @@ import { StateMachine } from "./StateMachine";
 import { InputState, PlayerEffect, PlayerSnapshot, PlayerState, PlayerSweatState } from "./types";
 
 const EPSILON = 0.0001;
-const DASH_TRAIL_INTERVAL = 0.08;
-const HAIR_FLASH_DURATION = 0.12;
+const DASH_TRAIL_INTERVAL = toFloat(0.08);
+const HAIR_FLASH_DURATION = toFloat(0.12);
 const USED_HAIR_LERP_RATE = 6;
-const BOUNCE_AUTO_JUMP_TIME = 0.1;
-const BOUNCE_VAR_JUMP_TIME = 0.2;
+const BOUNCE_AUTO_JUMP_TIME = toFloat(0.1);
+const BOUNCE_VAR_JUMP_TIME = toFloat(0.2);
 const BOUNCE_SPEED = -140;
 const BOTTOM_BOUNCE_JUMP_HELD_SPEED = -180;
-const SWEAT_JUMP_HOLD_TIME = 0.12;
+const SWEAT_JUMP_HOLD_TIME = toFloat(0.12);
 const ZERO_DIRECTION = { x: 0, y: 0 };
 const EMPTY_INPUT: InputState = {
   x: 0,
@@ -134,7 +134,7 @@ export class Player extends Actor {
   private justRespawned = false;
   private lastDeathDirection: Readonly<{ x: number; y: number }> = ZERO_DIRECTION;
   private introType: PlayerIntroType = "none";
-  private introElapsed = 0;
+  private introTimeLeft = 0;
   private introDuration = 0;
   private introSourceX: number | null = null;
   private introSourceY: number | null = null;
@@ -694,10 +694,13 @@ export class Player extends Actor {
       return null;
     }
 
-    const duration = Math.max(this.introDuration, Number.EPSILON);
+    // Monocle's forward tween measures progress from a float countdown.
+    const progress = this.introDuration > 0
+      ? subFloat(1, divFloat(this.introTimeLeft, this.introDuration))
+      : 0;
     return samplePlayerIntroState(
       this.introType,
-      this.introElapsed / duration,
+      progress,
       centerX,
       centerY,
       this.introSourceX ?? centerX,
@@ -707,8 +710,8 @@ export class Player extends Actor {
 
   private beginIntro(spec: ActivePlayerIntroSpec): void {
     this.introType = spec.type;
-    this.introElapsed = 0;
-    this.introDuration = spec.duration ?? introDuration(spec.type);
+    this.introDuration = toFloat(spec.duration ?? introDuration(spec.type));
+    this.introTimeLeft = this.introDuration;
     this.introSourceX = spec.sourceX ?? null;
     this.introSourceY = spec.sourceY ?? null;
     this.justRespawned = spec.type === "respawn";
@@ -717,7 +720,7 @@ export class Player extends Actor {
 
   private clearIntroState(): void {
     this.introType = "none";
-    this.introElapsed = 0;
+    this.introTimeLeft = 0;
     this.introDuration = 0;
     this.introSourceX = null;
     this.introSourceY = null;
@@ -755,8 +758,8 @@ export class Player extends Actor {
   private advanceIntroState(state: "intro_start" | "intro_respawn"): PlayerState {
     this.vx = 0;
     this.vy = 0;
-    this.introElapsed = Math.min(this.introDuration, this.introElapsed + this.frameDt);
-    if (this.introElapsed < this.introDuration) {
+    this.introTimeLeft = stepTimer(this.introTimeLeft, this.frameDt);
+    if (this.introTimeLeft > 0) {
       return state;
     }
 
@@ -1957,7 +1960,7 @@ export class Player extends Actor {
     yield null;
 
     this.beginDashMotion();
-    yield toFloat(this.cfg.dash.duration);
+    yield this.cfg.dash.duration;
 
     this.finishDash();
     this.stateMachine.state = "normal";

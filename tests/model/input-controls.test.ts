@@ -6,6 +6,27 @@ import { ButtonBindingNode } from "../../src/input/nodes.ts";
 import { DT } from "../support/harness.ts";
 
 describe("Input model", () => {
+  test("button buffers and repeats both count down in float32", () => {
+    const bank = new ButtonBank(["jump"]);
+    const buffered = new VirtualButton(8 * DT, new ButtonBindingNode(bank, "jump"));
+    const repeated = new VirtualButton(0, new ButtonBindingNode(bank, "jump"));
+    repeated.setRepeat(8 * DT);
+    const tick = () => {
+      bank.beginStep();
+      buffered.update(DT);
+      repeated.update(DT);
+      return [buffered.pressed, repeated.pressed];
+    };
+
+    bank.setCheck("jump", true);
+    bank.queuePress("jump");
+    expect(tick()).toEqual([true, true]);
+    for (let i = 0; i < 7; i++) tick();
+    // A small positive float remainder keeps both timers live on tick 8.
+    expect(tick()).toEqual([true, false]);
+    expect(tick()).toEqual([false, true]);
+  });
+
   test("virtual buttons buffer held presses and clear once the button is released", () => {
     const bank = new ButtonBank(["jump"]);
     const jump = new VirtualButton(0.1, new ButtonBindingNode(bank, "jump"));

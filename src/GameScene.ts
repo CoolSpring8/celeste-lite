@@ -123,7 +123,7 @@ const JUMP_THRU_EDGE_HEIGHT = TILE_EDGE_HEIGHT;
 const JUMP_THRU_BODY_HEIGHT = Math.max(1, Math.round(WORLD.tile * 0.1875));
 const REFILL_GLOW_SIZE = Math.max(7, Math.round(WORLD.tile * 0.875));
 const REFILL_BODY_SIZE = Math.max(4, Math.round(WORLD.tile * 0.5));
-const REFILL_CONSUME_FREEZE_TIME = 0.05;
+const REFILL_CONSUME_FREEZE_TIME = toFloat(0.05);
 const FIXED_STEP_SECONDS = 1 / 60;
 const FRAME_JITTER_SECONDS = 0.0005;
 const MAX_FRAME_DELTA = 0.1;
@@ -162,9 +162,9 @@ const MENU_CLEAR_CODES: readonly string[] = ["Backspace", "Delete"];
 type GameplayButtonAction = "jump" | "dash" | "crouchDash";
 const GAMEPLAY_BUTTON_ACTIONS: readonly GameplayButtonAction[] = ["jump", "dash", "crouchDash"];
 const GAMEPLAY_BUTTON_BUFFER_TIMES: Record<GameplayButtonAction, number> = {
-  jump: PLAYER_CONFIG.input.jumpBufferTime,
-  dash: PLAYER_CONFIG.input.dashBufferTime,
-  crouchDash: PLAYER_CONFIG.input.dashBufferTime,
+  jump: toFloat(PLAYER_CONFIG.input.jumpBufferTime),
+  dash: toFloat(PLAYER_CONFIG.input.dashBufferTime),
+  crouchDash: toFloat(PLAYER_CONFIG.input.dashBufferTime),
 };
 const ON_OFF_CHOICES: readonly PauseMenuChoice<boolean>[] = [
   { label: "OFF", value: false },
@@ -728,12 +728,12 @@ export class GameScene extends Phaser.Scene {
     const input = this.controls.update(this.fixedDt);
     this.recordDebugInput(input);
     if (input.jumpPressed) {
-      input.jumpPressBufferTime = sample.pressBufferTimes.jump ?? PLAYER_CONFIG.input.jumpBufferTime;
+      input.jumpPressBufferTime = sample.pressBufferTimes.jump ?? GAMEPLAY_BUTTON_BUFFER_TIMES.jump;
     }
     if (input.dashPressed) {
-      input.dashPressBufferTime = sample.pressBufferTimes.dash ?? PLAYER_CONFIG.input.dashBufferTime;
+      input.dashPressBufferTime = sample.pressBufferTimes.dash ?? GAMEPLAY_BUTTON_BUFFER_TIMES.dash;
     } else if (input.crouchDashPressed) {
-      input.dashPressBufferTime = sample.pressBufferTimes.crouchDash ?? PLAYER_CONFIG.input.dashBufferTime;
+      input.dashPressBufferTime = sample.pressBufferTimes.crouchDash ?? GAMEPLAY_BUTTON_BUFFER_TIMES.crouchDash;
     }
     this.gameplayEdgesConsumed = true;
 

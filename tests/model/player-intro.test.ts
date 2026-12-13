@@ -39,6 +39,9 @@ describe("Player intro lifecycle", () => {
       grab: false,
     }, 36);
 
+    // Monocle computes tween progress from the remaining float duration.
+    expect(frames[0].snapshot.intro?.progress).toBe(0.02777785062789917);
+    expect(frames[34].snapshot.intro?.progress).toBe(0.9722243547439575);
     const end = frames[frames.length - 1];
     expect(end.snapshot.state).toBe("normal");
     expect(end.snapshot.intro).toBeNull();

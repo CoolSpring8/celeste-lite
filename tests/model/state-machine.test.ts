@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { SIMULATION_DT as DT } from "../../src/constants.ts";
 import { StateMachine } from "../../src/player/StateMachine.ts";
-
-const DT = 1 / 60;
 
 describe("StateMachine", () => {
   test("locked blocks cross-state transitions, but forceState can restart the current state", () => {
@@ -105,6 +104,24 @@ describe("StateMachine", () => {
 
     expect(machine.state).toBe("idle");
     expect(log).toEqual(["idle end", "idle begin"]);
+  });
+
+  test("coroutine waits round each subtraction before deciding when to resume", () => {
+    const machine = new StateMachine<"idle" | "dash">("idle");
+    let resumed = false;
+    machine.setCallbacks("dash", undefined, function* () {
+      yield 8 * DT;
+      resumed = true;
+    });
+    machine.state = "dash";
+    machine.update(DT);
+
+    // After eight float subtractions 2^-26 seconds remain. The ninth
+    // tick expires the wait and the following tick resumes the coroutine.
+    for (let i = 0; i < 9; i++) machine.update(DT);
+    expect(resumed).toBeFalse();
+    machine.update(DT);
+    expect(resumed).toBeTrue();
   });
 
   test("nested coroutine timing advances one layer per update and honors numeric waits", () => {

@@ -1,3 +1,4 @@
+import { stepTimer, toFloat } from "../player/math";
 import { VirtualInput, VirtualInputNode } from "./VirtualInput";
 
 export abstract class VirtualButtonNode extends VirtualInputNode {
@@ -23,13 +24,13 @@ export class VirtualButton extends VirtualInput {
 
   constructor(bufferTime = 0, ...nodes: VirtualButtonNode[]) {
     super();
-    this.bufferTime = bufferTime;
+    this.bufferTime = toFloat(bufferTime);
     this.nodes = nodes;
   }
 
   setRepeat(firstRepeatTime: number, multiRepeatTime = firstRepeatTime): void {
-    this.firstRepeatTime = firstRepeatTime;
-    this.multiRepeatTime = multiRepeatTime;
+    this.firstRepeatTime = toFloat(firstRepeatTime);
+    this.multiRepeatTime = toFloat(multiRepeatTime);
     this.canRepeat = this.firstRepeatTime > 0;
     if (!this.canRepeat) {
       this.repeating = false;
@@ -38,7 +39,9 @@ export class VirtualButton extends VirtualInput {
 
   update(dt: number): void {
     this.consumed = false;
-    this.bufferCounter = Math.max(0, this.bufferCounter - dt);
+    if (this.bufferCounter > 0) {
+      this.bufferCounter = stepTimer(this.bufferCounter, dt);
+    }
 
     let active = false;
     let check = false;
@@ -74,7 +77,7 @@ export class VirtualButton extends VirtualInput {
       if (this.repeatCounter === 0) {
         this.repeatCounter = this.firstRepeatTime;
       } else {
-        this.repeatCounter -= dt;
+        this.repeatCounter = stepTimer(this.repeatCounter, dt);
         if (this.repeatCounter <= 0) {
           this.repeating = true;
           this.repeatCounter = this.multiRepeatTime;

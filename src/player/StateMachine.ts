@@ -1,3 +1,5 @@
+import { subFloat, toFloat } from "./math";
+
 export type StateCoroutine = Generator<StateYield, void, unknown>;
 
 type StateYield = number | null | void | StateCoroutine;
@@ -46,7 +48,7 @@ class CoroutineRunner {
     this.ended = false;
 
     if (this.waitTimer > 0) {
-      this.waitTimer -= dt;
+      this.waitTimer = subFloat(this.waitTimer, dt);
       return;
     }
 
@@ -58,7 +60,7 @@ class CoroutineRunner {
     const next = current.next();
     if (!next.done && !this.ended) {
       if (typeof next.value === "number") {
-        this.waitTimer = next.value;
+        this.waitTimer = toFloat(next.value);
       } else if (isCoroutine(next.value)) {
         this.stack.push(next.value);
       }

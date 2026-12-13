@@ -313,8 +313,7 @@ describe("GameScene frame pacing", () => {
     scene.onKeyDown(keyDown("KeyJ"));
     runFrames(scene, 1, 20);
     expect(inputs.map((input) => input.jumpPressed)).toEqual([true, false]);
-    expect(inputs[0].jumpPressBufferTime).toBeGreaterThan(0);
-    expect(inputs[0].jumpPressBufferTime).toBeLessThan(0.08);
+    expect(inputs[0].jumpPressBufferTime).toBe(Math.fround(Math.fround(0.08) - SIMULATION_DT));
     expect(scene.accumulator).toBeCloseTo(0, 9);
   });
 });
@@ -563,6 +562,7 @@ describe("GameScene input edge lifecycle", () => {
 
     expect(first.jump).toBeTrue();
     expect(first.jumpPressed).toBeTrue();
+    expect(first.jumpPressBufferTime).toBe(Math.fround(0.08));
     expect(second.jump).toBeTrue();
     expect(second.jumpPressed).toBeFalse();
   });

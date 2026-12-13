@@ -1,5 +1,6 @@
 import { SPIKE_RENDER_HEIGHT, WORLD } from "../constants";
 import { SolidGrid, TILE_EMPTY, TILE_JUMP_THROUGH, TILE_SOLID } from "../grid";
+import { stepTimer, toFloat } from "../player/math";
 import { CollisionWorld, GroundProbe } from "./CollisionWorld";
 import { Collider } from "./core/Collider";
 import { Entity, type EntityType } from "./core/Entity";
@@ -74,9 +75,8 @@ export class EntityWorld implements SolidGrid, CollisionWorld {
   update(dt: number, timeSeconds: number): void {
     for (const refill of this.refills) {
       if (!refill.active) {
-        refill.respawnTimer -= dt;
-        if (refill.respawnTimer <= 0) {
-          refill.respawnTimer = 0;
+        refill.respawnTimer = stepTimer(refill.respawnTimer, dt);
+        if (refill.respawnTimer === 0) {
           refill.active = true;
           refill.collidable = true;
         }
@@ -230,7 +230,7 @@ export class EntityWorld implements SolidGrid, CollisionWorld {
 
       refill.active = false;
       refill.collidable = false;
-      refill.respawnTimer = refill.respawnDelay;
+      refill.respawnTimer = toFloat(refill.respawnDelay);
       consumed.push(refill);
     }
 

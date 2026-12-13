@@ -3,6 +3,20 @@ import { PLAYER_CONFIG } from "../../src/constants.ts";
 import { buildWorld, createPlayer, DT, makeInput } from "../support/harness.ts";
 
 describe("Refill entity", () => {
+  test("the float32 respawn countdown expires on the 150th active tick", () => {
+    const world = buildWorld([{ kind: "refill", x: 96, y: 96, type: "max" }]);
+    const [refill] = world.refills;
+    world.consumeTouchingRefills(refill.bounds, () => true);
+
+    for (let i = 1; i < 150; i++) world.update(DT, i * DT);
+    expect(refill.active).toBeFalse();
+    expect(refill.respawnTimer).toBe(0.016665730625391006);
+    world.update(DT, 150 * DT);
+    expect(refill.respawnTimer).toBe(0);
+    expect(refill.active).toBeTrue();
+    expect(refill.collidable).toBeTrue();
+  });
+
   test("consuming a refill contributes a 0.05s scene freeze", () => {
     const world = buildWorld([
       { kind: "refill", x: 96, y: 89.5, type: "max" },
