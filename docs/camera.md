@@ -63,6 +63,15 @@ halfway through. With the press at frame 0, an uninterrupted right dash
 queues snapshots on frames 4, 9 and 14. The [view tests](../tests/model/dash-visuals.test.ts)
 check their independent fades, hitstop and expiry at 60 active ticks.
 
+### Checking ripple alignment in WebGL
+
+Run `bun run dev` and open [the displacement test](../tests/webgl/dash-displacement.html)
+at `/tests/webgl/dash-displacement.html` on the dev server. It renders a
+unique color at each pixel, checks that the first tick displaces pixels,
+then compares 24 ticks at four camera offsets against the unshaken frames.
+All 96 comparisons should match after alignment. The shader chooses the
+nearest source pixel before converting the displacement to texture coordinates.
+
 ## Follow and room changes
 
 [Player.Update](https://github.com/NoelFB/Celeste/blob/master/Source/Player/Player.cs#L1017-L1048)

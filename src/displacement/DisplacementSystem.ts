@@ -41,7 +41,10 @@ void main() {
     offset += dir * wave * uAmplitudes[i] * uStrengths[i];
   }
 
-  vec2 displacedCoord = clamp(outTexCoord - offset / uResolution, vec2(0.001), vec2(0.999));
+  // Choose the nearest texel once in pixel space. Rounding in normalized
+  // coordinates can pick a different neighbor when the camera shifts.
+  vec2 texelOffset = floor(vec2(0.5) - offset);
+  vec2 displacedCoord = clamp(outTexCoord + texelOffset / uResolution, vec2(0.001), vec2(0.999));
   gl_FragColor = texture2D(uMainSampler, displacedCoord);
 }
 `;

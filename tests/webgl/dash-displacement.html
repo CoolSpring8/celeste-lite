@@ -1,0 +1,66 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Dash ripple regression</title>
+<pre id="result">Running the WebGL check…</pre>
+<script type="module">
+  import Phaser from "phaser";
+  import { SIMULATION_DT, VIEWPORT } from "../../src/constants.ts";
+  import { DisplacementSystem } from "../../src/displacement/DisplacementSystem.ts";
+
+  const { width, height } = VIEWPORT;
+  const result = document.querySelector("#result");
+
+  function create() {
+    // A unique color per pixel exposes even one incorrect texture lookup.
+    const texture = this.textures.createCanvas("grid", width, height);
+    const grid = texture.context.createImageData(width, height);
+    for (let i = 0; i < width * height; i++) {
+      grid.data.set([i & 255, i >> 8, 0, 255], i * 4);
+    }
+    texture.context.putImageData(grid, 0, 0);
+    texture.refresh();
+    this.add.image(0, 0, "grid").setOrigin(0);
+    const ripple = new DisplacementSystem(this);
+    const { game } = this;
+    const { gl } = game.renderer;
+    const capture = (dx, dy) => {
+      // WebGL readback starts at the lower left.
+      this.cameras.main.setScroll(-dx, dy);
+      ripple.render();
+      game.renderer.preRender();
+      game.scene.render(game.renderer);
+      game.renderer.postRender();
+      const bytes = new Uint8Array(width * height * 4);
+      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
+      return new Uint32Array(bytes.buffer);
+    };
+
+    game.events.once(Phaser.Core.Events.POST_RENDER, () => {
+      game.loop.sleep();
+      const plain = capture(0, 0);
+      ripple.addBurst(160, 89.5);
+      let mismatches = 0;
+      for (let tick = 1; tick <= 24; tick++) {
+        ripple.update(SIMULATION_DT);
+        const still = capture(0, 0);
+        if (tick === 1 && still.every((pixel, i) => pixel === plain[i])) {
+          result.textContent = "FAIL — no displacement on the press tick";
+          return;
+        }
+        for (const [dx, dy] of [[3, 0], [0, -2], [-3, -3], [1, 2]]) {
+          const moved = capture(dx, dy);
+          for (let y = 4; y < height - 4; y++) {
+            for (let x = 4; x < width - 4; x++) {
+              if (still[y * width + x] !== moved[(y + dy) * width + x + dx]) mismatches++;
+            }
+          }
+        }
+      }
+      result.textContent = mismatches
+        ? `FAIL — ${mismatches} pixels changed after aligning camera scroll`
+        : "PASS — 96 translated frames match";
+    });
+  }
+
+  new Phaser.Game({ type: Phaser.WEBGL, ...VIEWPORT, pixelArt: true, audio: { noAudio: true }, scene: { create } });
+</script>
