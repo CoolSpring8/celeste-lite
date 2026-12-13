@@ -1909,7 +1909,9 @@ export class GameScene extends Phaser.Scene {
   private pauseLocation(): string {
     const i = STATION_ROOMS.findIndex((room) => room.id === this.currentRoom?.id);
     if (i < 0) return "Practice";
-    return `${String(i + 1).padStart(2, "0")} / ${STATION_ROOMS.length}  ·  ${STATION_ROOMS[i].title}`;
+    const { area, title } = STATION_ROOMS[i];
+    const name = title === area ? title : `${area} / ${title}`;
+    return `${String(i + 1).padStart(2, "0")} / ${STATION_ROOMS.length}  ·  ${name}`;
   }
 
   private createPauseRootMenu(): PauseActionMenu {

@@ -2,7 +2,7 @@ import type { TrailMenu } from "../chapter/progress";
 import { STATION_ROOMS } from "../chapter/rooms";
 import { COLORS } from "../constants";
 import { keyDisplayName, type KeyBindings } from "../input/keybindings";
-import { focus, gold, ink, keycap, lettering, measure, mist, paper, star } from "./lettering";
+import { focus, gold, ink, keycap, keycapWidth, lettering, measure, mist, paper, star } from "./lettering";
 import { playerInk } from "./playerArt";
 import { beacon, paintFlag } from "./station/lookout";
 import { brush, canvas, hash, type Brush } from "./station/pixels";
@@ -46,19 +46,66 @@ function wordmark(p: Brush) {
   r(center + 8, 86, 25, 1, "#bd7555");
 }
 
-function keyGuide(p: Brush, bindings: KeyBindings) {
+const arrows: Record<string, string> = {
+  ArrowLeft: "←",
+  ArrowRight: "→",
+  ArrowUp: "↑",
+  ArrowDown: "↓",
+};
+
+function keyName([code]: string[]) {
+  return code ? arrows[code] ?? keyDisplayName(code) : "-";
+}
+
+function compact(name: string) {
+  return name
+    .replace("SHIFT", "SHF")
+    .replace("CTRL", "CTL")
+    .replace("PAGE ", "PG")
+    .replace("DOWN", "DN")
+    .replace("NUM ", "N")
+    .replace("BACKSPACE", "BKSP")
+    .replace(/ /g, "")
+    .slice(0, 4);
+}
+
+// Space, modifiers and paired movement keys take different amounts of room.
+// Shorten the widest captions only when the five actions no longer fit.
+export function titleControls(bindings: KeyBindings) {
+  const left = keyName(bindings.left);
+  const right = keyName(bindings.right);
   const guide = [
-    ["<>", "Move"],
-    [bindings.jump[0], "Jump"],
-    [bindings.dash[0], "Dash"],
-    [bindings.grab[0], "Grab"],
-    [bindings.pause[0], "Pause"],
-  ];
-  for (const [i, [code, label]] of guide.entries()) {
-    const key = code ? keyDisplayName(code) : "-";
-    const x = 7 + i * 62;
-    const short = measure(key) <= 22 ? key : key.slice(0, 3);
-    const w = keycap(p, x, 162, short);
+    [left === "←" && right === "→" ? "↔" : left + "/" + right, "Move"],
+    [keyName(bindings.jump), "Jump"],
+    [keyName(bindings.dash), "Dash"],
+    [keyName(bindings.grab), "Grab"],
+    [keyName(bindings.pause), "Pause"],
+  ].map(([key, label]) => ({ key, label, width: keycapWidth(key) + 3 + measure(label) }));
+  let total = guide.reduce((sum, item) => sum + item.width, 0);
+  for (const item of [...guide].sort((a, b) => measure(b.key) - measure(a.key))) {
+    if (total <= 284) break;
+    const short =
+      item.label === "Move"
+        ? compact(left).slice(0, 2) + "/" + compact(right).slice(0, 2)
+        : compact(item.key);
+    if (measure(short) >= measure(item.key)) continue;
+    const saved = keycapWidth(item.key) - keycapWidth(short);
+    item.key = short;
+    item.width -= saved;
+    total -= saved;
+  }
+  const gap = (304 - total) / (guide.length - 1);
+  let x = 8;
+  return guide.map((item) => {
+    const position = Math.round(x);
+    x += item.width + gap;
+    return { ...item, x: position };
+  });
+}
+
+function keyGuide(p: Brush, bindings: KeyBindings) {
+  for (const { x, key, label } of titleControls(bindings)) {
+    const w = keycap(p, x, 162, key);
     lettering(p, label, x + w + 3, 165, mist, { align: "left", shadow: ink });
   }
 }

@@ -10,7 +10,19 @@ import {
   isPauseSubmenuItem,
   type PauseMenuScreen,
 } from "../pause/menu";
-import { focus, gold, ink, keycap, lettering, measure, mist, muted, paper, star } from "./lettering";
+import {
+  focus,
+  gold,
+  ink,
+  keycap,
+  keycapWidth,
+  lettering,
+  measure,
+  mist,
+  muted,
+  paper,
+  star,
+} from "./lettering";
 import { PixelLayer } from "./PixelLayer";
 import type { Brush } from "./station/pixels";
 
@@ -83,7 +95,7 @@ export function pauseLayout(screen: PauseMenuScreen, capture: KeyBindingAction |
         ["Esc", "Back"],
       ]
     : [
-        ["<>", "Change"],
+        ["↔", "Change"],
         ["Enter", "Open"],
         ["Esc", "Save"],
       ];
@@ -93,7 +105,7 @@ export function pauseLayout(screen: PauseMenuScreen, capture: KeyBindingAction |
 type Layout = ReturnType<typeof pauseLayout>;
 
 function paintHints(p: Brush, hints: string[][], y: number) {
-  const sizes = hints.map(([key, label]) => Math.max(13, measure(key) + 6) + 5 + measure(label));
+  const sizes = hints.map(([key, label]) => keycapWidth(key) + 5 + measure(label));
   let x = Math.round((320 - sizes.reduce((a, b) => a + b) - 16 * (hints.length - 1)) / 2);
   hints.forEach(([key, label], index) => {
     const w = keycap(p, x, y, key);

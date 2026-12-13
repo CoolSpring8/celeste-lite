@@ -55,7 +55,11 @@ const glyphs: Record<string, number[]> = {
   "<": [0, 1, 2, 4, 2, 1, 0],
   ">": [0, 4, 2, 1, 2, 4, 0],
   "/": [1, 1, 2, 4, 8, 16, 16],
-  "↔": [0, 20, 34, 127, 34, 20, 0],
+  "↔": [0, 68, 198, 511, 198, 68, 0],
+  "←": [0, 16, 48, 127, 48, 16, 0],
+  "→": [0, 4, 6, 127, 6, 4, 0],
+  "↑": [4, 14, 31, 4, 4, 4, 4],
+  "↓": [4, 4, 4, 4, 31, 14, 4],
   "\\": [16, 16, 8, 4, 2, 1, 1],
   "%": [17, 2, 4, 4, 4, 8, 17],
   ":": [0, 1, 0, 0, 1, 0, 0],
@@ -133,9 +137,12 @@ export function focus(p: Brush, x: number, y: number, width: number) {
   }
 }
 
+export function keycapWidth(key: string) {
+  return Math.max(13, measure(key) + 6);
+}
+
 export function keycap(p: Brush, x: number, y: number, key: string) {
-  if (key === "<>") key = "↔";
-  const w = Math.max(13, measure(key) + 6);
+  const w = keycapWidth(key);
   p.r(x + 1, y, w - 2, 14, ink);
   p.r(x, y + 1, w, 12, ink);
   p.r(x + 1, y + 1, w - 2, 11, "#c68a67");

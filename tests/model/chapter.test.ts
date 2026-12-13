@@ -8,6 +8,7 @@ import {
 } from "../../src/chapter/rooms.ts";
 import { findAdjacentRoom, type LevelRoom } from "../../src/level.ts";
 import { Player } from "../../src/player/Player.ts";
+import { measure } from "../../src/view/lettering.ts";
 import { createSceneHarness, keyDown, keyUp, runFrames } from "../support/game-scene.ts";
 import { ChapterProgress } from "../../src/chapter/progress.ts";
 import { climbFrames, ROOM_ROUTES, routeFrames } from "../support/lantern-route.ts";
@@ -87,6 +88,17 @@ describe("The Summit Lantern", () => {
       if (design === SUMMIT) continue;
       const exit = design.shaft ? "up" : "right";
       expect(findAdjacentRoom(station.rooms, room, exit)?.id).toBe(STATION_ROOMS[i + 1].id);
+    }
+  });
+
+  test("area and room names fit between the pause menu rails", async () => {
+    const scene = await createSceneHarness();
+    for (const [i, room] of station.rooms.entries()) {
+      scene.currentRoom = room;
+      const label = scene.pauseLocation();
+      expect(label).toContain(STATION_ROOMS[i].title);
+      expect(label).toContain(STATION_ROOMS[i].area);
+      expect(measure(label)).toBeLessThanOrEqual(236);
     }
   });
 
