@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test";
 import { ChapterProgress, TrailMenu } from "../../src/chapter/progress.ts";
-import { STATION_ROOMS, SUMMIT } from "../../src/chapter/rooms.ts";
+import { buildChapter, STATION_ROOMS, SUMMIT } from "../../src/chapter/rooms.ts";
 import { DEFAULT_KEY_BINDINGS } from "../../src/input/keybindings.ts";
+import { Player } from "../../src/player/Player.ts";
 import { ControlGuide, guideKeys } from "../../src/view/ControlGuide.ts";
 import { measure } from "../../src/view/lettering.ts";
-import { createTitleHarness, keyDown } from "../support/game-scene.ts";
+import { createSceneHarness, createTitleHarness, keyDown, keyUp, runFrames } from "../support/game-scene.ts";
 
 const fixedChoices = ["Start Climb", "Select Room", "Practice"];
 
@@ -32,21 +33,72 @@ test("one physical key press in a replayed Phaser queue cannot skip a screen", a
   expect(starts).toEqual(["winding"]);
 });
 
-test("the opening sign waits for control, fades on movement and stays gone", () => {
+function openingGuide() {
+  const image = {
+    alpha: 0,
+    visible: false,
+    setAlpha(value: number) { this.alpha = value; },
+    setVisible(value: boolean) { this.visible = value; },
+  };
   const guide = Object.assign(Object.create(ControlGuide.prototype), {
     alpha: 0,
-    leaving: false,
-    layer: { image: { setAlpha() {} } },
+    layer: { image },
   });
-  const step = (inControl: boolean, vx: number) => guide.step({ inControl, vx, vy: 0 }, 1 / 60);
-  step(false, 90);
-  expect(guide.alpha).toBe(0);
-  for (let i = 0; i < 15; i++) step(true, 0);
-  expect(guide.alpha).toBe(1);
-  step(true, 90);
-  expect(guide.alpha).toBeLessThan(1);
-  for (let i = 0; i < 30; i++) step(true, 0);
-  expect(guide.finished).toBeTrue();
+  return { guide, image };
+}
+
+test("the guide stays translucent in motion and reverses its fade when the player stops", () => {
+  const { guide, image } = openingGuide();
+  const idle = { inControl: true, vx: 0, vy: 0, state: "normal" };
+  const advance = (frames: number, changes = {}) => {
+    for (let i = 0; i < frames; i++) guide.step({ ...idle, ...changes }, 1 / 60);
+    guide.show(true);
+  };
+  advance(16, { inControl: false });
+  expect(image.visible).toBeFalse();
+  for (const movement of [{ vx: 90 }, { vy: -105 }, { state: "dash" }]) {
+    advance(60, movement);
+    expect(image.visible).toBeTrue();
+    expect(image.alpha).toBe(0.25);
+    advance(2);
+    const partial = image.alpha;
+    expect(partial).toBeGreaterThan(0.25);
+    advance(1, movement);
+    expect(image.alpha).toBeLessThan(partial);
+    advance(12);
+    expect(image.alpha).toBe(1);
+  }
+});
+
+test("the guide leaves with Departure Hall and returns after crossing back from the Dynamo", async () => {
+  const { guide, image } = openingGuide();
+  const level = buildChapter();
+  const [hall, dynamo] = level.rooms;
+  const { x, y, w } = hall.bounds;
+  const scene = Object.assign(await createSceneHarness(), level, {
+    guide, guideRoom: hall, currentRoom: hall,
+    player: new Player(x + w - 18, y + 112, level.world),
+  });
+  delete scene.updateRoomTransition;
+  runFrames(scene, 20);
+  expect(image.alpha).toBe(1);
+  for (const [direction, room] of [["ArrowRight", dynamo], ["ArrowLeft", hall]] as const) {
+    scene.onKeyDown(keyDown(direction));
+    runFrames(scene, 70);
+    expect(scene.currentRoom).toBe(room);
+    expect(image.visible).toBe(room === hall);
+    if (room === hall) expect(image.alpha).toBe(0.25);
+    scene.onKeyUp(keyUp(direction));
+    runFrames(scene, 28);
+    expect(image.alpha).toBe(room === hall ? 1 : 0);
+  }
+  scene.pauseMenu.isOpen = true;
+  scene.renderFrame();
+  expect(image.visible).toBeFalse();
+  scene.pauseMenu.isOpen = false;
+  scene.renderFrame();
+  expect(image.visible).toBeTrue();
+  expect(image.alpha).toBe(1);
 });
 
 test("fresh and damaged saves start at the hall and preserve access to Practice", () => {

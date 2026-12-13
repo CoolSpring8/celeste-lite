@@ -1,5 +1,6 @@
 import type Phaser from "phaser";
 import { keyDisplayName, type KeyBindings } from "../input/keybindings";
+import { approach } from "../player/math";
 import type { PlayerSnapshot } from "../player/types";
 import { PixelLayer } from "./PixelLayer";
 import { gold, ink, keycap, keycapWidth, lettering, measure, mist } from "./lettering";
@@ -61,12 +62,12 @@ export function guideKeys(bindings: KeyBindings) {
   });
 }
 
-// This sign observes the first controllable steps. It never consumes a key,
-// waits for confirmation, or changes how a held input reaches the player.
+// The sign follows motion in the opening room without consuming any inputs.
+const MOVING_ALPHA = 0.25;
+
 export class ControlGuide {
   private layer: PixelLayer;
   private alpha = 0;
-  private leaving = false;
 
   constructor(scene: Phaser.Scene, bindings: KeyBindings) {
     this.layer = new PixelLayer(scene, "control-guide", 12);
@@ -77,7 +78,7 @@ export class ControlGuide {
   paint(bindings: KeyBindings) {
     const keys = guideKeys(bindings);
     const p = this.layer.brush;
-    const { r, dot, alpha } = p;
+    const { r, dot } = p;
     const left = Math.max(2, keys[0].x - 10);
     const width = 320 - 2 * left;
     p.c.clearRect(0, 0, 320, 180);
@@ -85,7 +86,7 @@ export class ControlGuide {
       r(x - 1, 0, 3, 10, ink);
       r(x, 0, 1, 10, "#98624d");
     }
-    alpha(0.94, () => r(left, 9, width, 24, ink));
+    r(left, 9, width, 24, ink);
     r(left + 1, 10, width - 2, 1, "#a66b53");
     r(left + 1, 31, width - 2, 1, "#664051");
     for (const x of [left + 2, left + width - 3]) dot(x, 20, gold);
@@ -96,15 +97,15 @@ export class ControlGuide {
     this.layer.refresh();
   }
 
-  step(player: PlayerSnapshot, dt: number) {
-    if (!player.inControl) return;
-    this.leaving ||= player.vx !== 0 || player.vy !== 0 || player.state === "dash";
-    this.alpha = Math.max(0, Math.min(1, this.alpha + (this.leaving ? -5 : 6) * dt));
+  step(player: PlayerSnapshot | undefined, dt: number) {
+    let target = 0;
+    if (player?.inControl) {
+      const moving = player.vx !== 0 || player.vy !== 0 || player.state === "dash";
+      target = moving ? MOVING_ALPHA : 1;
+    }
+    if (this.alpha === target) return;
+    this.alpha = approach(this.alpha, target, 6 * dt);
     this.layer.image.setAlpha(this.alpha);
-  }
-
-  get finished() {
-    return this.leaving && this.alpha === 0;
   }
 
   show(enabled: boolean) {

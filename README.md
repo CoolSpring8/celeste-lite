@@ -12,7 +12,7 @@ This project is not affiliated with, endorsed by, or associated with Maddy Makes
 
 ## Playing The Summit Lantern
 
-- Choose **Start Climb** to begin in Departure Hall. The controls appear in the hall and in Practice until you move.
+- Choose **Start Climb** to begin in Departure Hall. The controls dim while you move and brighten when you stop. They appear whenever you visit the opening room of the climb or of Practice.
 - **Select Room** opens on your furthest checkpoint. Browse unlocked rooms with the arrows, press `C` or `Enter` to play, or press `X` or `Esc` to go back. Starting over or visiting Practice keeps your highest checkpoint.
 - Progress and options are saved in this browser on this site. If storage is blocked, you can still play and revisit rooms during the session.
 - Warm or snowy edges mark solid ground. Mint decks let you jump through from below. Clear the top of a shaft and the automatic jump carries you onto the next deck.

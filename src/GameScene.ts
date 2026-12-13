@@ -247,6 +247,7 @@ export class GameScene extends Phaser.Scene {
   private readonly motion = new MotionEffects();
   private motionInk?: Phaser.GameObjects.Graphics;
   private guide?: ControlGuide;
+  private guideRoom!: LevelRoom;
   private lighting?: LightingSystem;
   private displacement!: DisplacementSystem;
   private deathRespawnSequence: DeathRespawnSequenceState | null = null;
@@ -286,12 +287,15 @@ export class GameScene extends Phaser.Scene {
     this.effectsPausedForFreeze = false;
 
     const level = this.practice ? parseLevel() : buildChapter();
-    const checkpoint = level.rooms.find(room => room.id === start.checkpoint)?.checkpoint;
+    const entry = level.rooms.find(room => room.id === start.checkpoint);
     this.world = level.world;
     this.rooms = level.rooms;
-    this.spawnX = checkpoint?.x ?? level.spawnX;
-    this.spawnY = checkpoint?.y ?? level.spawnY;
-    this.currentRoom = findRoomAtPoint(this.rooms, this.spawnX, this.spawnY) ?? this.rooms[0];
+    // The level's original spawn stays put when a checkpoint changes. Practice
+    // starts in the third room in its data, and room select can start anywhere.
+    this.guideRoom = findRoomAtPoint(this.rooms, level.spawnX, level.spawnY) ?? this.rooms[0];
+    this.spawnX = entry?.checkpoint?.x ?? level.spawnX;
+    this.spawnY = entry?.checkpoint?.y ?? level.spawnY;
+    this.currentRoom = entry?.checkpoint ? entry : this.guideRoom;
 
     this.station = new StationView(this, this.world, this.rooms);
     this.playerSolidOcclusionMaskGfx = this.createPlayerSolidOcclusionMaskGraphics();
@@ -337,9 +341,7 @@ export class GameScene extends Phaser.Scene {
     this.hudText.setVisible(false);
 
     this.pauseOverlay = new PauseOverlay(this);
-    if (this.practice || this.currentRoom === this.rooms[0]) {
-      this.guide = new ControlGuide(this, this.gameOptions.keyboardBindings);
-    }
+    this.guide = new ControlGuide(this, this.gameOptions.keyboardBindings);
     this.spawnInitialPlayer();
     this.updateCamera(this.player.getSnapshot(), 0);
     this.renderFrame();
@@ -452,11 +454,6 @@ export class GameScene extends Phaser.Scene {
       );
       const died = spike && this.beginSpikeDeathRespawn(stepSnapshot, spike.dir);
       this.playerView.tick(stepSnapshot, stepEffects, this.fixedDt);
-      this.guide?.step(stepSnapshot, this.fixedDt);
-      if (this.guide?.finished) {
-        this.guide.destroy();
-        this.guide = undefined;
-      }
       effects.push(...stepEffects);
 
       const beganTransition = !died && this.tryStartRoomTransition(stepSnapshot);
@@ -585,6 +582,7 @@ export class GameScene extends Phaser.Scene {
     // Renderers advance after entities, including on the tick that creates a burst.
     // Hitstop consumes a fixed step without advancing these effects.
     this.displacement.update(this.fixedDt);
+    this.guide?.step(this.currentRoom === this.guideRoom ? contact : undefined, this.fixedDt);
     if (contact || this.roomTransition) this.station?.step(this.currentRoom, contact, this.fixedDt);
     this.cameraShake.update(this.fixedDt, this.gameOptions.screenShakeEffects);
     this.finishSimulationStep();
