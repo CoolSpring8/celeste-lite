@@ -1,0 +1,153 @@
+import { describe, expect, test } from "bun:test";
+import { SIMULATION_DT } from "../../src/constants.ts";
+import { parseLevel } from "../../src/level.ts";
+import { Player } from "../../src/player/Player.ts";
+import { createSceneHarness, keyDown, keyUp, runFrames } from "../support/game-scene.ts";
+
+describe("GameScene camera scroll", () => {
+  async function createCameraScene(x: number, y: number) {
+    const scene = await createSceneHarness();
+    const level = parseLevel();
+    Object.assign(scene, level);
+    scene.syncCurrentRoomToPoint(x, y);
+    scene.player = new Player(x, y, level.world);
+    scene.refills = [];
+    delete scene.updateCamera;
+    delete scene.updateRoomTransition;
+    scene.cameras.main = {
+      scrollX: 0,
+      scrollY: 0,
+      setScroll(x: number, y: number) {
+        this.scrollX = x;
+        this.scrollY = y;
+      },
+    };
+    scene.forceCameraSnap();
+    scene.updateCamera(scene.player.getSnapshot(), 0);
+    return scene;
+  }
+
+  test("running to the same stop from either side retains subpixels across renders", async () => {
+    async function runToStop(startX: number, key: string, hz: number) {
+      // The platform in legacy-foothills spans both approaches to X = 232.
+      const scene = await createCameraScene(startX, 296);
+      const camera = scene.cameras.main;
+      const position = scene.world.cameraController;
+      const trace: number[] = [];
+      const ticksPerRender = 60 / hz;
+      scene.onKeyDown(keyDown(key));
+      for (let tick = 0; tick < 120; tick += ticksPerRender) {
+        if (tick === 16) scene.onKeyUp(keyUp(key));
+        runFrames(scene, 1, hz);
+        // Phaser preRender writes the floored scroll back once per render.
+        camera.scrollX = Math.floor(camera.scrollX);
+        camera.scrollY = Math.floor(camera.scrollY);
+        if ((tick + ticksPerRender) % 2 === 0) trace.push(position.x);
+      }
+      expect(scene.player.x).toBe(232);
+      // Approaching 72 from below can still draw at 71 when only the render is floored.
+      expect(Math.abs(camera.scrollX - 72)).toBeLessThanOrEqual(1);
+      expect(position.x).toBeCloseTo(72, 1);
+      expect(camera.scrollX).toBe(Math.floor(position.x));
+      return trace;
+    }
+
+    for (const [x, key] of [[208, "ArrowRight"], [256, "ArrowLeft"]] as const) {
+      const trace = await runToStop(x, key, 60);
+      expect(await runToStop(x, key, 30)).toEqual(trace);
+      expect(await runToStop(x, key, 120)).toEqual(trace);
+    }
+  });
+
+  test("a camera lock holds both fractional coordinates when the target retreats", async () => {
+    const scene = await createCameraScene(208, 296);
+    const position = scene.world.cameraController;
+    scene.setCameraAnchor(65.75, 250.875, 1, 1);
+    scene.forceCameraSnap();
+    scene.updateCamera(scene.player.getSnapshot(), 0);
+    scene.setCameraLockMode("finalBoss");
+    scene.clearCameraAnchor();
+    scene.updateCamera(scene.player.getSnapshot(), SIMULATION_DT);
+    expect([position.x, position.y]).toEqual([65.75, 250.875]);
+  });
+
+  test("centers on the player origin and follows half-pixel changes without snapping", async () => {
+    const scene = await createCameraScene(194, 350);
+    const position = scene.world.cameraController;
+    expect([position.x, position.y]).toEqual([34, 260]);
+    scene.setCameraOffset(0.5, -0.5);
+    scene.updateCamera(scene.player.getSnapshot(), SIMULATION_DT);
+    // Exact C# float results for Player.Update at the XNA timestep.
+    expect([position.x, position.y]).toEqual([34.03694152832031, 259.96307373046875]);
+  });
+
+  test("crouching keeps the feet centered vertically in a viewport-wide room", async () => {
+    const scene = await createCameraScene(548, 112);
+    const position = scene.world.cameraController;
+    expect([position.x, position.y]).toEqual([360, 22]);
+    scene.onKeyDown(keyDown("ArrowDown"));
+    runFrames(scene, 1);
+    expect(scene.player.getSnapshot().isCrouched).toBeTrue();
+    expect([position.x, position.y]).toEqual([360, 22]);
+  });
+
+  test("clamps the target at room edges without extra margin or catch-up movement", async () => {
+    const scene = await createCameraScene(44, 296);
+    const position = scene.world.cameraController;
+    expect([position.x, position.y]).toEqual([0, 240]);
+    const farCorner = new Player(400, 440, scene.world).getSnapshot();
+    scene.updateCamera(farCorner, SIMULATION_DT);
+    expect([position.x, position.y]).toEqual([8.865766525268555, 244.43287658691406]);
+    for (let i = 1; i < 60; i++) scene.updateCamera(farCorner, SIMULATION_DT);
+    expect([position.x, position.y]).toEqual([118.80000305175781, 299.4000244140625]);
+    scene.forceCameraSnap();
+    scene.updateCamera(farCorner, 0);
+    expect([position.x, position.y]).toEqual([120, 300]);
+    scene.updateCamera(scene.player.getSnapshot(), SIMULATION_DT);
+    expect([position.x, position.y]).toEqual([111.13423156738281, 295.5671081542969]);
+  });
+
+  test("applies offsets before per-axis anchor lerps and killboxes last", async () => {
+    const scene = await createCameraScene(194, 350);
+    const position = scene.world.cameraController;
+    function snap() {
+      scene.forceCameraSnap();
+      scene.updateCamera(scene.player.getSnapshot(), 0);
+      return [position.x, position.y];
+    }
+    scene.setCameraOffset(0.07, -2.49);
+    scene.setCameraAnchor(84.67, 289.12, 0.23, 0.37);
+    expect(snap()).toEqual([45.70800018310547, 269.2057189941406]);
+    scene.setCameraAnchor(84.67, 289.12, 0.23, 0.37, { ignoreX: true });
+    expect(snap()).toEqual([34.06999969482422, 269.2057189941406]);
+    scene.setCameraKillboxes([
+      { x: 190, y: 428, w: 8, h: 8, active: false },
+      { x: 198, y: 432, w: 8, h: 8 }, // touches only the right edge
+      { x: 190, y: 444, w: 8, h: 8 },
+    ]);
+    expect(snap()).toEqual([34.06999969482422, 264]);
+  });
+
+  test("snaps and room transitions project whole pixels without losing either endpoint", async () => {
+    const scene = await createCameraScene(208, 296);
+    const camera = scene.cameras.main;
+    const position = scene.world.cameraController;
+    scene.setCameraAnchor(40.75, 255.875, 1, 1);
+    scene.forceCameraSnap();
+    scene.updateCamera(scene.player.getSnapshot(), 0);
+    expect([camera.scrollX, camera.scrollY]).toEqual([40, 255]);
+
+    scene.player.x = 440;
+    scene.setCameraAnchor(450.5, 258.25, 1, 1);
+    expect(scene.tryStartRoomTransition(scene.player.getSnapshot())).toBeTrue();
+    const transition = scene.roomTransition!;
+    expect([transition.fromScrollX, transition.fromScrollY]).toEqual([40.75, 255.875]);
+    scene.updateRoomTransition(transition.duration / 2);
+    expect(position.x).toBeGreaterThan(40.75);
+    expect(position.x).toBeLessThan(450.5);
+    expect([camera.scrollX, camera.scrollY]).toEqual([Math.floor(position.x), Math.floor(position.y)]);
+    scene.updateRoomTransition(transition.duration / 2);
+    expect([position.x, position.y]).toEqual([450.5, 258.25]);
+    expect([camera.scrollX, camera.scrollY]).toEqual([450, 258]);
+  });
+});
