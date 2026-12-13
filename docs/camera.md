@@ -88,6 +88,16 @@ moves the player and holds the camera. A 0.65 s cubic ease-out follows.
 At 60 Hz the camera reaches its exact target on tick 37, once progress
 exceeds 90%. The transition ends on tick 40.
 
+At a shaft, the [upper exit check](https://github.com/CelesteResearch/Shared/blob/8fe235b92062305a522772f3aec50dee44048355/src/Celeste.Game/Execution/Levels/OriginalLevelSceneRoot.PlayerBounds.cs#L69-L89)
+fires when the collider's center rises above the seam. The 12-pixel probe
+in that implementation identifies the next room after the check succeeds.
+With an 11-pixel standing collider, the feet can still be 5 pixels below
+the seam. [BeforeUpTransition](https://github.com/NoelFB/Celeste/blob/master/Source/Player/Player.cs#L1573-L1622)
+sets up a jump at −105 px/s. After the pan, that jump carries the player
+through the one-way deck with no input. The [chapter tests](../tests/model/chapter.test.ts)
+check overhead clearance and hands-free landings at both edges and the
+center of all four shafts.
+
 The [camera tests](../tests/model/game-scene-camera.test.ts) check fixed-tick
 samples and rendering across frame rates. The [room entry tests](../tests/model/game-scene-room-entry.test.ts)
 exercise all four directions on the prototype's maps.

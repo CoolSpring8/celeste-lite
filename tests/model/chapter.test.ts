@@ -24,7 +24,7 @@ const keys = {
 };
 const station = buildChapter();
 
-async function walk(room: LevelRoom, instructions: string, start = room.checkpoint!) {
+async function enterRoom(room: LevelRoom, start = room.checkpoint!) {
   const scene = await createSceneHarness();
   Object.assign(scene, station, {
     currentRoom: room,
@@ -41,6 +41,11 @@ async function walk(room: LevelRoom, instructions: string, start = room.checkpoi
   });
   delete scene.updateRoomTransition;
   scene.world.resetTransientState();
+  return scene;
+}
+
+async function walk(room: LevelRoom, instructions: string, start = room.checkpoint!) {
+  const scene = await enterRoom(room, start);
   const frames = [];
   let last = "";
   for (const held of routeFrames("1 " + instructions)) {
@@ -90,6 +95,38 @@ describe("The Summit Lantern", () => {
       expect(findAdjacentRoom(station.rooms, room, exit)?.id).toBe(STATION_ROOMS[i + 1].id);
     }
   });
+
+  for (const [i, { id, shaft }] of STATION_ROOMS.entries()) {
+    if (!shaft) continue;
+    test(id + " lifts the player onto the full width of the upper deck without input", async () => {
+      const [column, width] = shaft;
+      const lower = station.rooms[i];
+      const upper = station.rooms[i + 1];
+      const seam = lower.bounds.y;
+      const left = lower.bounds.x + column * 8;
+      const right = left + width * 8;
+      const deck = seam - 16;
+      // Leave room for the whole jump arc, including the standing hitbox at the apex.
+      expect(station.world.collideSolidAt(left, deck - 32, right - left, 48)).toBeFalse();
+      for (const x of [left + 4, (left + right) / 2, right - 4]) {
+        const scene = await enterRoom(lower, { x, y: seam + 6 });
+        runFrames(scene, 1);
+        expect(scene.roomTransition).toBeNull();
+        // One pixel of rise puts the collider's center above the threshold.
+        scene.player.vy = -75;
+        runFrames(scene, 1);
+        expect(scene.roomTransition?.to.id).toBe(upper.id);
+        expect(scene.player.getSnapshot()).toMatchObject({ x, y: seam + 5, vx: 0, vy: -105 });
+        runFrames(scene, 40);
+        expect(scene.player.y).toBe(seam - 5);
+        runFrames(scene, 12);
+        expect(scene.player.y).toBeLessThan(deck);
+        runFrames(scene, 36);
+        expect(scene.currentRoom.id).toBe(upper.id);
+        expect(scene.player.getSnapshot()).toMatchObject({ x, y: deck, onGround: true });
+      }
+    });
+  }
 
   test("area and room names fit between the pause menu rails", async () => {
     const scene = await createSceneHarness();

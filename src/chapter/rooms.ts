@@ -62,7 +62,7 @@ export const STATION_ROOMS: readonly StationRoom[] = [
   {
     id: "charts", title: "Chart Room", area: "Lower Observatory", setting: "glass",
     width: 45, height: 32, spawn: [21,30],
-    blocks: [[0,3,6,27], [6,23,7], [25,16,5], [37,23,8],
+    blocks: [[0,3,6,27], [6,23,7], [26,16,4], [37,23,8],
       [0,0,45,3], [33,3,4,8], [41,3,4,11]],
     spans: [[15,19,4], [11,14,4], [32,20,3]],
     spikes: [[30,29,7], [33,11,4,"v"]],
