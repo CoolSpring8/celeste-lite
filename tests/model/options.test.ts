@@ -22,9 +22,19 @@ function createStorage(initial: Record<string, string> = {}): StorageLike {
 }
 
 describe("Game options", () => {
-  test("screen shake defaults to on while visual and assist options default to parity settings", () => {
+  test("a fresh game enables screen shake and dynamic hair", () => {
+    const options = loadGameOptions(createStorage());
+    expect(options).toEqual(DEFAULT_GAME_OPTIONS);
+    expect(options.screenShakeEffects).toBeTrue();
+    expect(options.dynamicHair).toBeTrue();
+  });
+
+  test("an explicit dynamic hair preference overrides the default across reloads", () => {
     const storage = createStorage();
-    expect(loadGameOptions(storage)).toEqual(DEFAULT_GAME_OPTIONS);
+    saveGameOptions({ ...DEFAULT_GAME_OPTIONS, dynamicHair: false }, storage);
+    expect(loadGameOptions(storage).dynamicHair).toBeFalse();
+    saveGameOptions({ ...loadGameOptions(storage), dynamicHair: true }, storage);
+    expect(loadGameOptions(storage).dynamicHair).toBeTrue();
   });
 
   test("screen shake, dynamic hair, assists, and keyboard bindings persist through storage", () => {
@@ -78,12 +88,19 @@ describe("Game options", () => {
 
     expect(loadGameOptions(storage)).toEqual({
       screenShakeEffects: false,
-      dynamicHair: false,
+      dynamicHair: true,
       keyboardBindings: DEFAULT_KEY_BINDINGS,
       infiniteStamina: false,
       airDashes: "default",
       invincibility: false,
     });
+  });
+
+  test("invalid dynamic hair settings fall back to on", () => {
+    const storage = createStorage({
+      [GAME_OPTIONS_STORAGE_KEY]: JSON.stringify({ dynamicHair: "false" }),
+    });
+    expect(loadGameOptions(storage).dynamicHair).toBeTrue();
   });
 
   test("invalid air dash assist values fall back to default", () => {

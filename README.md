@@ -54,6 +54,8 @@ Default keyboard controls:
 
 Keyboard bindings and assist options can be changed from the pause menu.
 
+Dynamic Hair is on by default. With one dash, the hook settles back into the original √11 shape when you stop. With two dashes, it waves at rest. For the static glyph, turn off **Pause → Options → Dynamic Hair**. The game remembers your choice.
+
 The upper-right history shows the last 17 input combinations, newest first. An arrow shows direction. The badges use the same action labels across key bindings. `J` means jump, `X` dash, `G` grab, and `Z` crouch dash.
 
 Each number counts consecutive frames at 60 Hz, up to `9999+`. A number alone marks an idle stretch. Pausing freezes the list, and turning off the overlay clears it.

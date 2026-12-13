@@ -1,138 +1,18 @@
 import Phaser from "phaser";
 import { COLORS, PLAYER_CONFIG, PLAYER_VISUALS } from "../constants";
+import { DEFAULT_GAME_OPTIONS } from "../options";
 import type { PlayerIntroStateSnapshot } from "../player/intro";
 import { PlayerEffect, PlayerSnapshot, PlayerSweatState } from "../player/types";
 import { sampleDeathEffect } from "./deathEffect";
+import { SQRT11_GLYPHS, type PixelRun, type Sqrt11Pose } from "./playerGlyph";
 import {
+  rasterizeHair,
   resolveHairLayout,
   snapHairChain,
-  SQRT11_HAIR_RADII,
   stepHairChain,
   type HairPoint,
-  type Sqrt11Pose,
 } from "./playerHair";
 import { sampleStartIntro } from "./startIntro";
-
-type PixelRun = readonly [x: number, width: number];
-
-interface PixelGlyph {
-  width: number;
-  height: number;
-  bangRows: readonly (readonly PixelRun[])[];
-  bodyRows: readonly (readonly PixelRun[])[];
-}
-
-interface LegacyPixelGlyph {
-  width: number;
-  height: number;
-  hairRows: readonly (readonly PixelRun[])[];
-  bodyRows: readonly (readonly PixelRun[])[];
-}
-
-const SQRT11_GLYPHS: Record<Sqrt11Pose, PixelGlyph> = {
-  idle: {
-    width: 8,
-    height: 11,
-    bangRows: [
-      [],
-      [[2, 6]],
-      [[2, 6]],
-      [[2, 1]],
-      [[2, 1]],
-      [],
-      [],
-      [],
-      [],
-      [],
-    ],
-    bodyRows: [
-      [],
-      [],
-      [],
-      [],
-      [[4, 1], [6, 1]],
-      [[4, 1], [6, 1]],
-      [[4, 1], [6, 1]],
-      [[4, 1], [6, 1]],
-      [[4, 1], [6, 1]],
-      [[4, 1], [6, 1]],
-      [[4, 1], [6, 1]],
-    ],
-  },
-  duck: {
-    width: 8,
-    height: 6,
-    bangRows: [
-      [[2, 5]],
-      [[2, 2]],
-      [[2, 1]],
-      [],
-      [],
-      [],
-    ],
-    bodyRows: [
-      [],
-      [],
-      [],
-      [[4, 1], [6, 1]],
-      [[4, 1], [6, 1]],
-      [[4, 1], [6, 1]],
-    ],
-  },
-};
-
-const LEGACY_SQRT11_GLYPHS: Record<Sqrt11Pose, LegacyPixelGlyph> = {
-  idle: {
-    width: 8,
-    height: 11,
-    hairRows: [
-      [],
-      [[2, 6]],
-      [[2, 6]],
-      [[2, 1]],
-      [[2, 1]],
-      [[0, 1], [2, 1]],
-      [[0, 3]],
-      [[0, 3]],
-      [[0, 3]],
-      [[1, 1]],
-      [[1, 1]],
-    ],
-    bodyRows: [
-      [],
-      [],
-      [],
-      [],
-      [[4, 1], [6, 1]],
-      [[4, 1], [6, 1]],
-      [[4, 1], [6, 1]],
-      [[4, 1], [6, 1]],
-      [[4, 1], [6, 1]],
-      [[4, 1], [6, 1]],
-      [[4, 1], [6, 1]],
-    ],
-  },
-  duck: {
-    width: 8,
-    height: 6,
-    hairRows: [
-      [[3, 5]],
-      [[2, 6]],
-      [[0, 1], [2, 2]],
-      [[0, 3]],
-      [[0, 3]],
-      [[1, 1]],
-    ],
-    bodyRows: [
-      [],
-      [],
-      [],
-      [[4, 1], [6, 1]],
-      [[4, 1], [6, 1]],
-      [[4, 1], [6, 1]],
-    ],
-  },
-};
 
 interface Afterimage {
   sprite: GlyphSprite;
@@ -143,11 +23,9 @@ interface Afterimage {
 interface GlyphSprite {
   container: Phaser.GameObjects.Container;
   body: Phaser.GameObjects.Image;
-  bangs: Phaser.GameObjects.Image;
-  legacyHair: Phaser.GameObjects.Image;
+  staticHair: Phaser.GameObjects.Image;
   sweat: Phaser.GameObjects.Image;
-  hairNodes: Phaser.GameObjects.Image[];
-  hairPoints: HairPoint[];
+  hook: Phaser.GameObjects.Graphics;
 }
 
 interface DeathFlashState {
@@ -177,18 +55,6 @@ const RESPAWN_RECONSTRUCTION_VISUALS = {
   startVelocityMult: 3.2,
   endVelocityMult: 2.2,
   velocityJitter: 0.14,
-} as const;
-
-const HAIR_NODE_GLYPHS = {
-  thin: {
-    width: 3,
-    height: 3,
-    rows: [
-      [[1, 1]],
-      [[0, 3]],
-      [[1, 1]],
-    ] as const,
-  },
 } as const;
 
 const SWEAT_ANIMATION_INTERVAL_MS = 120;
@@ -342,7 +208,9 @@ export class PlayerView {
   private scene: Phaser.Scene;
   private playerSprite: GlyphSprite;
   private respawnSprite: GlyphSprite;
-  private dynamicHairEnabled = false;
+  private dynamicHairEnabled = DEFAULT_GAME_OPTIONS.dynamicHair;
+  private hairPoints: HairPoint[] = [];
+  private hairTime = 0;
   private dashSlash: Phaser.GameObjects.Rectangle;
   private deathFlash: Phaser.GameObjects.Ellipse;
   private deathRecoilOrb: Phaser.GameObjects.Ellipse;
@@ -374,7 +242,6 @@ export class PlayerView {
     this.scene = scene;
     this.ensurePixelTexture();
     this.ensureGlyphTextures();
-    this.ensureHairNodeTextures();
     this.ensureSweatTextures();
 
     this.playerSprite = this.createGlyphSprite(5);
@@ -470,6 +337,14 @@ export class PlayerView {
 
   setDynamicHairEnabled(enabled: boolean): void {
     this.dynamicHairEnabled = enabled;
+    if (enabled) return;
+
+    this.hairPoints = [];
+    // Existing trails are frozen while the options menu is open.
+    for (const { sprite } of this.afterimages) {
+      sprite.hook.setVisible(false);
+      sprite.staticHair.setVisible(true);
+    }
   }
 
   setSolidOcclusionMask(mask: Phaser.Display.Masks.GeometryMask): void {
@@ -479,12 +354,13 @@ export class PlayerView {
   tick(snapshot: PlayerSnapshot, effects: PlayerEffect[], dt: number): void {
     this.syncFacing(snapshot.facing);
     this.applyFastFallScale(snapshot);
-    this.updateGlyphHairState(
-      this.playerSprite,
-      snapshot,
-      dt,
-      snapshot.justRespawned ? "snap" : "simulate",
-    );
+    this.hairTime += dt;
+    if (this.dynamicHairEnabled) {
+      const layout = resolveHairLayout(snapshot, this.hairTime);
+      this.hairPoints = snapshot.justRespawned || snapshot.intro !== null
+        ? snapHairChain(layout)
+        : stepHairChain(this.hairPoints, layout, dt);
+    }
     this.updateIntroEffects(snapshot, dt);
     this.processEffects(snapshot, effects);
     this.processDuckStateTransition(snapshot);
@@ -499,6 +375,10 @@ export class PlayerView {
 
   render(snapshot: PlayerSnapshot): void {
     this.syncFacing(snapshot.facing);
+    // The first draw and a toggle while paused can precede a simulation tick.
+    if (this.dynamicHairEnabled && this.hairPoints.length === 0) {
+      this.hairPoints = snapHairChain(resolveHairLayout(snapshot, this.hairTime));
+    }
     this.renderIntro(snapshot);
 
     const drawX = snapshot.x;
@@ -896,7 +776,10 @@ export class PlayerView {
     const x = snapshot.x;
     const y = snapshot.y;
 
-    this.updateGlyphHairState(this.respawnSprite, snapshot, 0, "snap");
+    this.respawnSprite.container
+      .setVisible(true)
+      .setAlpha(sample.ghostAlpha)
+      .setScale(sample.ghostScaleX, sample.ghostScaleY);
     this.applyGlyphSprite(
       this.respawnSprite,
       this.resolveSqrt11Pose(snapshot),
@@ -907,11 +790,6 @@ export class PlayerView {
       this.resolveBodyColor(snapshot),
       this.resolveHairColor(snapshot),
     );
-    this.respawnSprite.container
-      .setVisible(true)
-      .setAlpha(sample.ghostAlpha)
-      .setScale(sample.ghostScaleX, sample.ghostScaleY);
-
     this.respawnAura
       .setVisible(sample.auraAlpha > 0.001)
       .setPosition(x, y)
@@ -977,7 +855,6 @@ export class PlayerView {
       .setAlpha(0.55)
       .setVisible(true)
       .setScale(this.playerSprite.container.scaleX, this.playerSprite.container.scaleY);
-    this.copyGlyphHairState(this.playerSprite, sprite);
     this.applyGlyphSprite(
       sprite,
       pose,
@@ -1256,10 +1133,6 @@ export class PlayerView {
     g.destroy();
   }
 
-  private ensureHairNodeTextures(): void {
-    this.ensureHairNodeTexture("thin");
-  }
-
   private ensureSweatTextures(): void {
     for (const state of Object.keys(SWEAT_GLYPHS) as PlayerSweatState[]) {
       for (let frame = 0; frame < SWEAT_GLYPHS[state].frames.length; frame++) {
@@ -1268,50 +1141,23 @@ export class PlayerView {
     }
   }
 
-  private ensureHairNodeTexture(size: keyof typeof HAIR_NODE_GLYPHS): void {
-    const key = this.hairNodeTextureKey(size);
-    if (this.scene.textures.exists(key)) return;
-
-    const glyph = HAIR_NODE_GLYPHS[size];
-    const g = this.scene.add.graphics();
-    this.drawGlyphRows(g, glyph.rows, 0, 0, 1, 1, 0xffffff, 1);
-    g.generateTexture(key, glyph.width, glyph.height);
-    g.destroy();
-  }
-
   private ensureGlyphTextures(): void {
     for (const pose of Object.keys(SQRT11_GLYPHS) as Sqrt11Pose[]) {
-      this.ensureGlyphTexture(pose, "body", SQRT11_GLYPHS[pose].bodyRows);
-      this.ensureGlyphTexture(pose, "bang", SQRT11_GLYPHS[pose].bangRows);
-      this.ensureLegacyGlyphTexture(pose, "body", LEGACY_SQRT11_GLYPHS[pose].bodyRows);
-      this.ensureLegacyGlyphTexture(pose, "hair", LEGACY_SQRT11_GLYPHS[pose].hairRows);
+      const glyph = SQRT11_GLYPHS[pose];
+      this.ensureGlyphTexture(pose, "body", glyph.bodyRows);
+      this.ensureGlyphTexture(pose, "hair", glyph.hairRows);
     }
   }
 
   private ensureGlyphTexture(
     pose: Sqrt11Pose,
-    layer: "body" | "bang",
+    layer: "body" | "hair",
     rows: readonly (readonly PixelRun[])[],
   ): void {
     const key = this.glyphTextureKey(pose, layer);
     if (this.scene.textures.exists(key)) return;
 
     const glyph = SQRT11_GLYPHS[pose];
-    const g = this.scene.add.graphics();
-    this.drawGlyphRows(g, rows, 0, 0, 1, 1, 0xffffff, 1);
-    g.generateTexture(key, glyph.width, glyph.height);
-    g.destroy();
-  }
-
-  private ensureLegacyGlyphTexture(
-    pose: Sqrt11Pose,
-    layer: "body" | "hair",
-    rows: readonly (readonly PixelRun[])[],
-  ): void {
-    const key = this.legacyGlyphTextureKey(pose, layer);
-    if (this.scene.textures.exists(key)) return;
-
-    const glyph = LEGACY_SQRT11_GLYPHS[pose];
     const g = this.scene.add.graphics();
     this.drawGlyphRows(g, rows, 0, 0, 1, 1, 0xffffff, 1);
     g.generateTexture(key, glyph.width, glyph.height);
@@ -1331,49 +1177,25 @@ export class PlayerView {
 
   private createGlyphSprite(depth: number): GlyphSprite {
     const body = this.scene.add.image(0, 0, this.glyphTextureKey("idle", "body")).setOrigin(0.5, 1);
-    const bangs = this.scene.add.image(0, 0, this.glyphTextureKey("idle", "bang")).setOrigin(0.5, 1);
-    const legacyHair = this.scene.add.image(0, 0, this.legacyGlyphTextureKey("idle", "hair")).setOrigin(0.5, 1);
+    const staticHair = this.scene.add.image(0, 0, this.glyphTextureKey("idle", "hair")).setOrigin(0.5, 1);
     const sweat = this.scene.add
       .image(0, 0, this.sweatTextureKey("idle", 0))
       .setOrigin(0.5, 1)
       .setTint(COLORS.dust)
       .setVisible(false);
-    const hairNodes = SQRT11_HAIR_RADII.map(() =>
-      this.scene.add
-        .image(0, 0, this.hairNodeTextureKey("thin"))
-        .setOrigin(0.5)
-        .setTint(COLORS.playerOneDash),
-    );
+    const hook = this.scene.add.graphics();
     const container = this.scene.add
-      .container(0, 0, [...hairNodes, body, bangs, legacyHair, sweat])
+      .container(0, 0, [hook, body, staticHair, sweat])
       .setDepth(depth);
 
-    return {
-      container,
-      body,
-      bangs,
-      legacyHair,
-      sweat,
-      hairNodes,
-      hairPoints: snapHairChain(resolveHairLayout({
-        facing: 1,
-        isCrouched: false,
-        onGround: true,
-        state: "normal",
-        vx: 0,
-        vy: 0,
-      })),
-    };
+    return { container, body, staticHair, sweat, hook };
   }
 
   private destroyGlyphSprite(sprite: GlyphSprite): void {
     sprite.body.destroy();
-    sprite.bangs.destroy();
-    sprite.legacyHair.destroy();
+    sprite.staticHair.destroy();
     sprite.sweat.destroy();
-    for (const hairNode of sprite.hairNodes) {
-      hairNode.destroy();
-    }
+    sprite.hook.destroy();
     sprite.container.destroy();
   }
 
@@ -1406,39 +1228,25 @@ export class PlayerView {
     this.setGlyphSpriteFacing(sprite, this.facing);
     this.setGlyphSpriteColors(sprite, bodyColor, hairColor);
     this.setGlyphSweatState(sprite, sweatState);
-    this.setGlyphHairPositions(sprite);
+    this.drawGlyphHair(sprite, pose, hairColor);
   }
 
   private setGlyphSpritePose(sprite: GlyphSprite, pose: Sqrt11Pose, w: number, h: number): void {
-    sprite.body
-      .setTexture(this.dynamicHairEnabled
-        ? this.glyphTextureKey(pose, "body")
-        : this.legacyGlyphTextureKey(pose, "body"))
-      .setDisplaySize(w, h);
-    sprite.bangs
-      .setTexture(this.glyphTextureKey(pose, "bang"))
-      .setDisplaySize(w, h);
-    sprite.legacyHair
-      .setTexture(this.legacyGlyphTextureKey(pose, "hair"))
-      .setDisplaySize(w, h);
+    sprite.body.setTexture(this.glyphTextureKey(pose, "body")).setDisplaySize(w, h);
+    sprite.staticHair.setTexture(this.glyphTextureKey(pose, "hair")).setDisplaySize(w, h);
     sprite.sweat.setDisplaySize(w, h);
   }
 
   private setGlyphSpriteColors(sprite: GlyphSprite, bodyColor: number, hairColor: number): void {
     sprite.body.setTint(bodyColor);
-    sprite.bangs.setTint(hairColor);
-    sprite.legacyHair.setTint(hairColor);
+    sprite.staticHair.setTint(hairColor);
     sprite.sweat.setTint(COLORS.dust);
-    for (const hairNode of sprite.hairNodes) {
-      hairNode.setTint(hairColor);
-    }
   }
 
   private setGlyphSpriteFacing(sprite: GlyphSprite, facing: PlayerSnapshot["facing"]): void {
     const flipped = facing < 0;
     sprite.body.setFlipX(flipped);
-    sprite.bangs.setFlipX(flipped);
-    sprite.legacyHair.setFlipX(flipped);
+    sprite.staticHair.setFlipX(flipped);
     sprite.sweat.setFlipX(flipped);
   }
 
@@ -1459,50 +1267,22 @@ export class PlayerView {
     return Math.floor(this.scene.time.now / SWEAT_ANIMATION_INTERVAL_MS) % glyph.frames.length;
   }
 
-  private updateGlyphHairState(
-    sprite: GlyphSprite,
-    snapshot: PlayerSnapshot,
-    dt: number,
-    mode: "simulate" | "snap",
-  ): void {
-    const layout = resolveHairLayout(snapshot);
-    sprite.hairPoints = mode === "snap"
-      ? snapHairChain(layout, sprite.hairNodes.length)
-      : stepHairChain(sprite.hairPoints, layout, dt, sprite.hairNodes.length);
-  }
+  private drawGlyphHair(sprite: GlyphSprite, pose: Sqrt11Pose, color: number): void {
+    sprite.staticHair.setVisible(!this.dynamicHairEnabled);
+    sprite.hook.setVisible(this.dynamicHairEnabled);
+    if (!this.dynamicHairEnabled) return;
 
-  private copyGlyphHairState(from: GlyphSprite, to: GlyphSprite): void {
-    to.hairPoints = from.hairPoints.map((point) => ({ x: point.x, y: point.y }));
-  }
-
-  private setGlyphHairPositions(sprite: GlyphSprite): void {
-    sprite.legacyHair.setVisible(!this.dynamicHairEnabled);
-    sprite.bangs.setVisible(this.dynamicHairEnabled);
-
-    for (let i = 0; i < sprite.hairNodes.length; i++) {
-      const point = sprite.hairPoints[i];
-      const node = sprite.hairNodes[i];
-      if (!this.dynamicHairEnabled || !point) {
-        node.setVisible(false);
-        continue;
-      }
-
-      node
-        .setVisible(true)
-        .setPosition(point.x, point.y);
+    // Each afterimage keeps its own drawing in local pixels. Cancel the
+    // container scale so the pixel rows aren't stretched apart on jumps.
+    const { scaleX, scaleY } = sprite.container;
+    sprite.hook.clear().fillStyle(color).setScale(1 / scaleX, 1 / scaleY);
+    for (const run of rasterizeHair(this.hairPoints, pose, this.facing, scaleX, scaleY)) {
+      sprite.hook.fillRect(run.left, run.y, run.right - run.left + 1, 1);
     }
   }
 
-  private glyphTextureKey(pose: Sqrt11Pose, layer: "body" | "bang"): string {
+  private glyphTextureKey(pose: Sqrt11Pose, layer: "body" | "hair"): string {
     return `sqrt11-${pose}-${layer}`;
-  }
-
-  private legacyGlyphTextureKey(pose: Sqrt11Pose, layer: "body" | "hair"): string {
-    return `sqrt11-legacy-${pose}-${layer}`;
-  }
-
-  private hairNodeTextureKey(size: keyof typeof HAIR_NODE_GLYPHS): string {
-    return `sqrt11-hair-node-${size}`;
   }
 
   private sweatTextureKey(state: PlayerSweatState, frame: number): string {

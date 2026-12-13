@@ -24,7 +24,7 @@ export const GAME_OPTIONS_STORAGE_KEY = "celeste-lite.options";
 
 export const DEFAULT_GAME_OPTIONS: Readonly<GameOptions> = Object.freeze({
   screenShakeEffects: true,
-  dynamicHair: false,
+  dynamicHair: true,
   keyboardBindings: normalizeKeyBindings(DEFAULT_KEY_BINDINGS),
   ...DEFAULT_ASSIST_OPTIONS,
 });
