@@ -1,11 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { SIMULATION_DT } from "../../src/constants.ts";
 import {
+  addFloat,
+  angleToVector,
   approach,
   dashDirection,
+  divFloat,
   mulFloat,
   roundToEvenInt,
   sign,
+  subFloat,
 } from "../../src/player/math.ts";
 
 describe("Math parity helpers", () => {
@@ -32,6 +36,24 @@ describe("Math parity helpers", () => {
     expect(SIMULATION_DT).toBe(Math.fround(166667 / 10_000_000));
     expect(accelStep).toBe(15.000029563903809);
     expect(climbed).toBe(accelStep);
+  });
+
+  test("arithmetic rounds decimal operands before the operation as in C# float expressions", () => {
+    expect(addFloat(0.2, 0.15)).toBe(0.3500000238418579);
+    expect(subFloat(0.2, 0.15)).toBe(0.04999999701976776);
+    expect(mulFloat(325, 1.2)).toBe(390.0000305175781);
+    expect(divFloat(0.2, 0.15)).toBe(1.3333332538604736);
+  });
+
+  test("Monocle converts angles and trig results to float before scaling", () => {
+    expect(angleToVector(Math.PI / 3, 240).x).toBe(119.99999237060547);
+    expect(angleToVector(0.1, 240).y).toBe(23.96002197265625);
+  });
+
+  test("dash aim rounds the angle plus offset before dividing into sectors", () => {
+    // Just either side of the boundary between left and up-left.
+    expect(dashDirection(-1, -0.4142134, 1)).toEqual({ x: -1, y: 0 });
+    expect(dashDirection(-1, -0.4142135, 1)).toEqual(dashDirection(-1, -1, 1));
   });
 
   test("dash direction snaps to Monocle eight-way float32 vectors", () => {

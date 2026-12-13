@@ -12,6 +12,25 @@ import {
 } from "../support/harness.ts";
 
 describe("Climb behavior", () => {
+  test("a grab scales falling speed by the float32 value of 0.2", () => {
+    const world = buildWorld([{ kind: "solidTile", col: 15, row: 10 }]);
+    const player = createPlayer(world, 116, 84);
+    step(player, makeInput(), 5);
+    expect(player.vy).toBe(75.0001449584961);
+
+    const grab = stepOnce(player, makeInput({ grab: true })).snapshot;
+    expect(grab.state).toBe("climb");
+    expect(grab.vy).toBe(15.000029563903809);
+  });
+
+  test("wall slide speed uses a float32 timer ratio before interpolation", () => {
+    const world = buildWorld([{ kind: "solidTile", col: 15, row: 10 }]);
+    const player = createPlayer(world, 116, 84);
+    step(player, makeInput({ x: 1 }), 4);
+    // The fourth slide tick has three decrements of WallSlideTime behind it.
+    expect(player.vy).toBe(25.833328247070312);
+  });
+
   test("a grab in a one-tile shaft keeps the chosen wall for the next climb jump", () => {
     const world = buildWorld([
       { kind: "solidTile", col: 13, row: 21 },

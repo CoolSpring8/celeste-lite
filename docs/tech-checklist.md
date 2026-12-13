@@ -44,7 +44,7 @@ See [Player Moves](https://github.com/EverestAPI/CelesteTAS-EverestInterop/wiki/
 | Superwave | WORKS | An extended super followed by a backward down-diagonal dash and a forward jump on the same platform gave 325 and a full dash. |
 | Ultradash | WORKS | A down-diagonal landing collision multiplies horizontal speed by 1.2. Merely reaching the surface can precede the collision by one tick. |
 | Chained Ultras | WORKS | Carry speed off the first ledge and dash down-diagonally again. The example below gives 369.2 and 379.84 on successive landings. |
-| Grounded Ultras | WORKS | A grounded down-diagonal dash at 325 carries 390 until dash end or cancellation. |
+| Grounded Ultras | WORKS | A grounded down-diagonal dash at 325 carries about 390 until dash end or cancellation. Multiplying by `1.2f` gives `390.0000305175781`, the next float32 above 390. |
 | Grounded Ultra Cancel | WORKS | A climb jump after leaving a short ledge can interrupt the dash and preserve boosted speed. Cancelling by picking up an object still requires holdables. |
 | Delayed Ultra | WORKS | Landing can still multiply speed after dash movement ends or a climb jump cancels it, provided the stored direction remains down-diagonal. |
 | Demodash | WORKS | The crouch-dash binding or down on frame 0 gives a 6 px body and 4 px hurtbox. Aim on frame 4. Starting [another dash while crouched in open air](https://www.reddit.com/r/celestegame/comments/1fkgxoh/) stands the player up. |
@@ -59,7 +59,7 @@ The [climb jump guide](https://github.com/EverestAPI/CelesteTAS-EverestInterop/w
 
 | Technique | Status | Notes |
 | --- | --- | --- |
-| Bunnyhop | WORKS | Tap the first jump and jump again on landing. A short hyper into a full jump kept over 320 horizontal speed. |
+| Bunnyhop | WORKS | Tap the first jump and jump again on landing. A short hyper into a full jump kept over 320 horizontal speed. The [CelesteTAS example](https://github.com/EverestAPI/CelesteTAS-EverestInterop/wiki/Rounding-Errors#example) rises 8 px in four ticks thanks to the vertical subpixel left on landing. |
 | Cornerkick | WORKS | A wallkick from the bottom corner of an overhang gives the ordinary 130 horizontal and −105 vertical launch. |
 | Ceiling Pop | WORKS | Slide just below the bottom of a wall and climb jump on the last tick of the grab. The ceiling stops the rise while the +40 carries the player underneath. |
 | Crouch Jumps | WORKS | Crouch before a jump to rise with a short body. Standing resumes when falling with headroom and no jump grace left. |

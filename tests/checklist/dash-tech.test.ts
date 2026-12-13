@@ -413,7 +413,7 @@ describe("Checklist dash tech", () => {
     expect(extended).toBeTrue();
   });
 
-  test("grounded ultra reaches 390 speed", () => {
+  test("a grounded ultra multiplies carried speed by the float32 value of 1.2", () => {
     const specs: LevelEntitySpec[] = [];
     withFloor(specs, 20);
     const world = buildWorld(specs);
@@ -428,7 +428,8 @@ describe("Checklist dash tech", () => {
     stepOnce(player, makeInput({ x: 1, y: 1 }));
     const slide = stepOnce(player, makeInput({ x: 1, y: 1 }));
 
-    expect(slide.snapshot.vx).toBeCloseTo(390, 5);
+    // Player.cs multiplies by 1.2f. The result is one float above 390.
+    expect(slide.snapshot.vx).toBe(390.0000305175781);
   });
 
   test("delayed ultra applies on landing after the dash state has already ended", () => {

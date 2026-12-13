@@ -153,6 +153,25 @@ describe("Checklist mechanics", () => {
     expect(stepOnce(player, makeInput({ jump: true })).snapshot.vy).toBeGreaterThan(-105);
   });
 
+  test("a hyper bunnyhop can rise eight pixels in four ticks", () => {
+    // https://github.com/EverestAPI/CelesteTAS-EverestInterop/wiki/Rounding-Errors#example
+    const specs: LevelEntitySpec[] = [];
+    withFloor(specs);
+    const player = createPlayerOnFloor(buildWorld(specs));
+    stepOnce(player, makeInput({ crouchDashPressed: true }));
+    step(player, makeInput({ crouchDash: true }), 3);
+    for (let i = 0; i < 2; i++) {
+      stepOnce(player, makeInput({ x: 1, jumpPressed: true }));
+      step(player, makeInput({ x: 1 }), 3);
+    }
+
+    expect(player.onGround).toBeTrue();
+    const floorY = player.y;
+    stepOnce(player, makeInput({ x: 1, jumpPressed: true }));
+    step(player, makeInput({ x: 1, jump: true }), 3);
+    expect(floorY - player.y).toBe(8);
+  });
+
   test("grounded dash refills ten frames after the press, including three freeze frames", () => {
     const specs: LevelEntitySpec[] = [];
     withFloor(specs);

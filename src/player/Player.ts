@@ -10,6 +10,7 @@ import {
   clamp01Float,
   clampFloat,
   dashDirection,
+  divFloat,
   lerp,
   maxFloat,
   minFloat,
@@ -468,9 +469,9 @@ export class Player extends Actor {
     this.freezeRequestTimer = 0;
     this.dashStartedOnGround = false;
 
-    this.wallSlideTimer = this.cfg.gravity.wallSlideTime;
+    this.wallSlideTimer = toFloat(this.cfg.gravity.wallSlideTime);
     this.wallSlideDir = 0;
-    this.maxFall = this.cfg.gravity.maxFall;
+    this.maxFall = toFloat(this.cfg.gravity.maxFall);
 
     this.forceMoveX = 0;
     this.forceMoveXTimer = 0;
@@ -866,10 +867,10 @@ export class Player extends Actor {
 
         if (this.wallSlideDir !== 0) {
           const t = this.cfg.gravity.wallSlideTime > 0
-            ? clamp01Float(this.wallSlideTimer / this.cfg.gravity.wallSlideTime)
+            ? clamp01Float(divFloat(this.wallSlideTimer, this.cfg.gravity.wallSlideTime))
             : 0;
           max = lerp(this.cfg.gravity.maxFall, this.cfg.gravity.wallSlideStartMax, t);
-          if (t > 0.65) {
+          if (t > toFloat(0.65)) {
             this.wallDustDir = this.wallSlideDir;
           }
         }
@@ -1939,11 +1940,11 @@ export class Player extends Actor {
     }
 
     if (step > 0 && this.vy > 0 && this.stateMachine.state !== "climb") {
-      const impact = clamp01Float(this.vy / this.cfg.gravity.fastMaxFall);
+      const impact = clamp01Float(divFloat(this.vy, this.cfg.gravity.fastMaxFall));
       this.emit({ type: "land", impact });
     }
 
-    if (step < 0 && this.varJumpTimer < this.cfg.jump.varTime - this.cfg.jump.ceilingVarJumpGrace) {
+    if (step < 0 && this.varJumpTimer < subFloat(this.cfg.jump.varTime, this.cfg.jump.ceilingVarJumpGrace)) {
       this.varJumpTimer = 0;
     }
 

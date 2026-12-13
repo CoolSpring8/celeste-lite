@@ -15,20 +15,22 @@ export function toFloat(value: number): number {
   return f32(value);
 }
 
+// Player.cs starts with float operands. Rounding only the result would
+// multiply a carried speed by the JS double 1.2 instead of C#'s 1.2f.
 export function addFloat(a: number, b: number): number {
-  return f32(a + b);
+  return f32(f32(a) + f32(b));
 }
 
 export function subFloat(a: number, b: number): number {
-  return f32(a - b);
+  return f32(f32(a) - f32(b));
 }
 
 export function mulFloat(a: number, b: number): number {
-  return f32(a * b);
+  return f32(f32(a) * f32(b));
 }
 
 export function divFloat(a: number, b: number): number {
-  return f32(a / b);
+  return f32(f32(a) / f32(b));
 }
 
 export function minFloat(a: number, b: number): number {
@@ -77,18 +79,17 @@ export function lerp(from: number, to: number, t: number): number {
 export function approach(current: number, target: number, maxDelta: number): number {
   const value = toFloat(current);
   const goal = toFloat(target);
-  const delta = toFloat(maxDelta);
 
   return value > goal
-    ? maxFloat(subFloat(value, delta), goal)
-    : minFloat(addFloat(value, delta), goal);
+    ? maxFloat(subFloat(value, maxDelta), goal)
+    : minFloat(addFloat(value, maxDelta), goal);
 }
 
 export function angleToVector(angle: number, length = ONE): Vec2Like {
-  const scaledLength = toFloat(length);
+  const radians = toFloat(angle);
   return {
-    x: mulFloat(Math.cos(angle), scaledLength),
-    y: mulFloat(Math.sin(angle), scaledLength),
+    x: mulFloat(Math.cos(radians), length),
+    y: mulFloat(Math.sin(radians), length),
   };
 }
 
@@ -97,11 +98,9 @@ export function eightWayNormal(inputX: number, inputY: number): Vec2Like {
     return { x: 0, y: 0 };
   }
 
-  const angle = toFloat(Math.atan2(inputY, inputX));
-  const snapped = toFloat(
-    Math.floor(toFloat((angle + EIGHT_WAY_OFFSET) / EIGHT_WAY_DIVIDER)) * EIGHT_WAY_DIVIDER,
-  );
-  const direction = angleToVector(snapped);
+  const angle = toFloat(Math.atan2(toFloat(inputY), toFloat(inputX)));
+  const slice = Math.floor(divFloat(addFloat(angle, EIGHT_WAY_OFFSET), EIGHT_WAY_DIVIDER));
+  const direction = angleToVector(mulFloat(slice, EIGHT_WAY_DIVIDER));
 
   if (Math.abs(direction.x) < HALF) {
     direction.x = 0;
@@ -109,10 +108,7 @@ export function eightWayNormal(inputX: number, inputY: number): Vec2Like {
     direction.y = 0;
   }
 
-  return {
-    x: toFloat(direction.x),
-    y: toFloat(direction.y),
-  };
+  return direction;
 }
 
 export function dashDirection(
