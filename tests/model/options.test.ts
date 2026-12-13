@@ -22,6 +22,15 @@ function createStorage(initial: Record<string, string> = {}): StorageLike {
 }
 
 describe("Game options", () => {
+  test("storage failures allow the title to load and Options to keep the active bindings", () => {
+    const blocked = () => { throw new Error("Storage unavailable"); };
+    const storage = { getItem: blocked, setItem: blocked };
+    const options = loadGameOptions(storage);
+    expect(options).toEqual(DEFAULT_GAME_OPTIONS);
+    options.keyboardBindings.jump = ["Space"];
+    expect(saveGameOptions(options, storage).keyboardBindings.jump).toEqual(["Space"]);
+  });
+
   test("a fresh game enables 50% screen shake and dynamic hair", () => {
     const options = loadGameOptions(createStorage());
     expect(options).toEqual(DEFAULT_GAME_OPTIONS);

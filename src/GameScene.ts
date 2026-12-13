@@ -529,7 +529,7 @@ export class GameScene extends Phaser.Scene {
 
   private returnToTitle(): void {
     this.closePauseMenuImmediately();
-    this.scene.start("StartScreenScene", { progress: this.progress });
+    this.scene.start("StartScreenScene", { progress: this.progress, keys: this.gameOptions.keyboardBindings });
   }
 
   private renderFrame(effects: PlayerEffect[] = []): void {

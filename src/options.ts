@@ -43,21 +43,17 @@ function fallbackStorage(): StorageLike {
   };
 }
 
-function resolveStorage(storage?: StorageLike): StorageLike {
-  if (storage) {
-    return storage;
+// Accessing the property itself can throw in embedded or private browser sessions.
+export function browserStorage(): StorageLike | null {
+  try {
+    const storage = globalThis.localStorage;
+    if (typeof storage?.getItem === "function" && typeof storage.setItem === "function") {
+      return storage;
+    }
+  } catch {
+    // The game can run with just the session's settings and room unlocks.
   }
-
-  const globalStorage = (globalThis as { localStorage?: StorageLike }).localStorage;
-  if (
-    globalStorage &&
-    typeof globalStorage.getItem === "function" &&
-    typeof globalStorage.setItem === "function"
-  ) {
-    return globalStorage;
-  }
-
-  return fallbackStorage();
+  return null;
 }
 
 function normalizeGameOptions(value: Partial<GameOptions> | null | undefined): GameOptions {
@@ -92,14 +88,9 @@ function normalizeAirDashes(value: unknown): AirDashAssist {
 }
 
 export function loadGameOptions(storage?: StorageLike): GameOptions {
-  const raw = resolveStorage(storage).getItem(GAME_OPTIONS_STORAGE_KEY);
-  if (raw === null) {
-    return normalizeGameOptions(undefined);
-  }
-
   try {
-    const parsed = JSON.parse(raw) as Partial<GameOptions>;
-    return normalizeGameOptions(parsed);
+    const raw = (storage ?? browserStorage() ?? fallbackStorage()).getItem(GAME_OPTIONS_STORAGE_KEY);
+    return normalizeGameOptions(raw === null ? undefined : JSON.parse(raw));
   } catch {
     return normalizeGameOptions(undefined);
   }
@@ -107,6 +98,10 @@ export function loadGameOptions(storage?: StorageLike): GameOptions {
 
 export function saveGameOptions(options: GameOptions, storage?: StorageLike): GameOptions {
   const normalized = normalizeGameOptions(options);
-  resolveStorage(storage).setItem(GAME_OPTIONS_STORAGE_KEY, JSON.stringify(normalized));
+  try {
+    (storage ?? browserStorage() ?? fallbackStorage()).setItem(GAME_OPTIONS_STORAGE_KEY, JSON.stringify(normalized));
+  } catch {
+    // A full quota or a blocked write cannot stop the player exiting Options.
+  }
   return normalized;
 }

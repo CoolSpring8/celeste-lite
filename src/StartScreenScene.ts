@@ -17,9 +17,9 @@ export class StartScreenScene extends Phaser.Scene {
     super("StartScreenScene");
   }
 
-  create(data?: { progress?: ChapterProgress }): void {
+  create(data?: { progress?: ChapterProgress; keys?: KeyBindings }): void {
     this.menu = new TrailMenu(data?.progress ?? new ChapterProgress());
-    this.keys = loadGameOptions().keyboardBindings;
+    this.keys = data?.keys ?? loadGameOptions().keyboardBindings;
     this.layer = new PixelLayer(this, "lantern-title", 1);
     this.base = paintTitle(this.keys);
     this.started = false;
@@ -33,7 +33,7 @@ export class StartScreenScene extends Phaser.Scene {
   }
 
   update(time: number): void {
-    // The drawing is static apart from drifting snow and the lamp.
+    // The static painting is cached. Snow, the flag and the lamp redraw at 20 Hz.
     const frame = Math.floor(time / 50);
     if (this.lastFrame === frame) return;
     this.lastFrame = frame;

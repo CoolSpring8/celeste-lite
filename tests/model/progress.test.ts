@@ -37,6 +37,18 @@ test("only unlocked rooms can be selected, replaying earlier rooms preserves the
   expect(end.progress.furthest).toBe(STATION_ROOMS.length - 1);
 });
 
+test("a second tab playing earlier rooms cannot erase a lit summit", () => {
+  let raw: string | null = null;
+  const store = { getItem: () => raw, setItem(_key: string, value: string) { raw = value; } };
+  const first = new ChapterProgress(store);
+  const second = new ChapterProgress(store);
+  first.reach(SUMMIT.id, true);
+  second.reach("charts");
+  second.reach(SUMMIT.id);
+  expect(second.lit).toBeTrue();
+  expect(new ChapterProgress(store).lit).toBeTrue();
+});
+
 test("blocked storage still allows progress during the session", () => {
   const blocked = () => { throw Error("Storage unavailable"); };
   const progress = new ChapterProgress({ getItem: blocked, setItem: blocked });
