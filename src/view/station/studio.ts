@@ -1,3 +1,4 @@
+import { HangingLamp, paintLamp } from "./scenery";
 import { hash, type Brush, type Point } from "./pixels";
 
 export interface Lamp {
@@ -128,15 +129,7 @@ export function studio(brush: Brush) {
   function lamp(x: number, y: number) {
     const transform = c.getTransform();
     lamps.push({ x: x + transform.e, y: y + transform.f });
-    const rim = "#e8984c";
-    r(x - 3, y - 3, 7, 7, "#261f2f");
-    r(x - 4, y - 4, 9, 2, "#4a3535");
-    r(x - 2, y - 2, 5, 4, rim);
-    r(x - 1, y - 2, 3, 4, "#ffe3a0");
-    r(x - 3, y + 2, 7, 1, "#493039");
-    r(x, y + 3, 1, 1, rim);
-    glow(x, y, 27, "#ff9d41", 0.23);
-    glow(x, y, 9, "#ffb656", 0.4);
+    paintLamp(brush, x, y);
   }
   function tower(x: number, y: number, k: number) {
     const g = (a: number, b: number, w: number, h: number, color: string) =>
@@ -216,9 +209,9 @@ export function studio(brush: Brush) {
       dot(x + 1, j + 1, "#ae6951");
     }
   }
-  function hanging(x: number, y: number, from = 0) {
-    r(x, from, 1, y - from, "#151324");
-    lamp(x, y);
+  function hanging(x: number, y: number, from = 0, chandelier = false) {
+    const { e, f } = c.getTransform();
+    lamps.push(new HangingLamp(x + e, from + f, y + f, chandelier));
   }
   function vent(x: number, y: number, w: number, h: number) {
     r(x, y, w, h, "#4d3040");

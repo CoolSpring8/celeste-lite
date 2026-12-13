@@ -451,7 +451,7 @@ export class GameScene extends Phaser.Scene {
 
       const beganTransition = !died && this.tryStartRoomTransition(stepSnapshot);
       const beganDeath = died || (!beganTransition && this.tryHandleBottomFallout(stepSnapshot));
-      this.finishLevelStep();
+      this.finishLevelStep(beganDeath ? undefined : stepSnapshot);
       steps++;
       if (beganDeath) {
         this.accumulator = 0;
@@ -570,10 +570,11 @@ export class GameScene extends Phaser.Scene {
     this.accumulator -= FIXED_STEP_SECONDS;
   }
 
-  private finishLevelStep(): void {
+  private finishLevelStep(contact?: PlayerSnapshot): void {
     // Renderers advance after entities, including on the tick that creates a burst.
-    // Hitstop consumes a fixed step without running either level effect.
+    // Hitstop consumes a fixed step without advancing these effects.
     this.displacement.update(this.fixedDt);
+    if (contact || this.roomTransition) this.station?.step(this.currentRoom, contact, this.fixedDt);
     this.cameraShake.update(this.fixedDt, this.gameOptions.screenShakeEffects);
     this.finishSimulationStep();
   }
@@ -1036,6 +1037,7 @@ export class GameScene extends Phaser.Scene {
     this.resetGameplayInputSampling();
     this.playerView.resetDeathRespawn();
     this.motion.clear();
+    this.station?.resetScenery();
     this.roomTransition = null;
     this.freezeTimer = 0;
     this.setFreezeEffectsPaused(false);

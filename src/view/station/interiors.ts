@@ -123,6 +123,7 @@ export function paintWorks(p: Studio, id: string) {
       line(133, 159, 177, 76, ink, 3);
       vent(35, 71, 28, 25);
       hanging(53, 62);
+      hanging(125, 49, 16);
       hanging(300, 85);
       rail(278, 136, 34);
       break;
@@ -156,7 +157,7 @@ export function paintWorks(p: Studio, id: string) {
       fitWheel(60, 121, 29);
       chain(p, 236, 74);
       hanging(40, 177);
-      hanging(264, 105);
+      hanging(242, 111);
       hanging(100, 48);
       alpha(0.08, () =>
         shape(
@@ -325,17 +326,21 @@ export function paintObservatory(p: Studio, id: string) {
   if (id === "charts") {
     hanging(73, 122);
     hanging(237, 55);
-    hanging(306, 149);
+    // Bracket bolted to the pipe beside the chart.
+    r(298, 116, 19, 3, ink);
+    r(298, 116, 18, 1, "#86544c");
+    line(302, 118, 311, 125, "#472e3b", 2);
+    hanging(301, 164, 117, true);
     rail(59, 184, 37);
   } else if (id === "meridian") {
     hanging(45, 68);
     hanging(265, 48);
-    hanging(352, 60);
+    hanging(346, 69);
     rail(12, 112, 50);
   } else {
     hanging(55, 137);
     hanging(178, 56);
-    hanging(343, 90);
+    hanging(340, 112, 16, true);
     rail(357, 136, 55);
   }
 }

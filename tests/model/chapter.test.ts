@@ -9,6 +9,7 @@ import {
 import { findAdjacentRoom, type LevelRoom } from "../../src/level.ts";
 import { Player } from "../../src/player/Player.ts";
 import { measure } from "../../src/view/lettering.ts";
+import { GrassTuft, HangingLamp, RoomScenery } from "../../src/view/station/scenery.ts";
 import { createSceneHarness, keyDown, keyUp, runFrames } from "../support/game-scene.ts";
 import { ChapterProgress } from "../../src/chapter/progress.ts";
 import { climbFrames, ROOM_ROUTES, routeFrames } from "../support/lantern-route.ts";
@@ -43,8 +44,16 @@ async function enterRoom(room: LevelRoom, start = room.checkpoint!) {
   return scene;
 }
 
-async function walk(room: LevelRoom, instructions: string, start = room.checkpoint!) {
+async function walk(room: LevelRoom, instructions: string, start = room.checkpoint!, art?: RoomScenery) {
   const scene = await enterRoom(room, start);
+  if (art) {
+    scene.station = {
+      render() {},
+      step(_room: LevelRoom, contact: ReturnType<Player["getSnapshot"]>, dt: number) {
+        art.step(contact, dt);
+      },
+    };
+  }
   const frames = [];
   let last = "";
   for (const held of routeFrames("1 " + instructions)) {
@@ -136,6 +145,27 @@ describe("The Summit Lantern", () => {
       expect(label).toContain(STATION_ROOMS[i].area);
       expect(measure(label)).toBeLessThanOrEqual(236);
     }
+  });
+
+  test("the opening route brushes grass and glass without changing a single player tick", async () => {
+    const room = station.rooms[0];
+    const { x, y } = room.bounds;
+    const tuft = new GrassTuft(x + 56, y + 144, false);
+    const lamp = new HangingLamp(x + 130, y + 89, y + 114, true);
+    const scenery = new RoomScenery([tuft], [lamp]);
+    const step = scenery.step.bind(scenery);
+    let sway = 0;
+    let bend = 0;
+    scenery.step = (body, dt) => {
+      step(body, dt);
+      sway = Math.max(sway, lamp.x - (x + 130));
+      bend = Math.max(bend, tuft.bend);
+    };
+    const baseline = await walk(room, ROOM_ROUTES[room.id]);
+    const live = await walk(room, ROOM_ROUTES[room.id], room.checkpoint, scenery);
+    expect(bend).toBeGreaterThan(0.8);
+    expect(sway).toBeGreaterThan(5);
+    expect(live.frames).toEqual(baseline.frames);
   });
 
   test("Departure Hall tolerates each jump and dash starting four ticks early or late", async () => {

@@ -123,7 +123,7 @@ export function paintViaduct(p: Studio) {
 }
 
 export function paintDepartureHall(p: Studio) {
-  const { c, r, dot, line, shape, grad, alpha, arch, windowClip, rail, glow, wire, lamp } = p;
+  const { c, r, dot, line, shape, grad, alpha, arch, windowClip, rail, glow, wire, hanging } = p;
   grad(0, 180, "#302437", "#151525", 2);
   for (let j = 0; j < 15; j++) {
     for (let i = 0; i < 12; i++) {
@@ -188,9 +188,9 @@ export function paintDepartureHall(p: Studio) {
     [257, 58],
     [293, 78],
   ]) {
-    r(x, 0, 1, y, "#151324");
-    lamp(x, y);
+    hanging(x, y);
   }
+  hanging(130, 114, 89, true);
   rail(63, 144, 37);
   rail(186, 128, 26);
   rail(284, 112, 36);

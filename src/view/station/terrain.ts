@@ -1,6 +1,7 @@
 import type { EntityWorld } from "../../entities/EntityWorld";
 import type { LevelRoom } from "../../level";
 import { TILE_SOLID, TILE_JUMP_THROUGH, tileAt } from "../../grid";
+import { GrassTuft } from "./scenery";
 import { hash, type Brush } from "./pixels";
 import type { Setting } from "./valley";
 
@@ -23,15 +24,7 @@ export function paintTerrain(p: Brush, world: EntityWorld, room: LevelRoom, sett
       ? ["#151929", "#202039", "#282842", "#36324b"]
       : ["#181520", "#251e2d", "#352535", "#45303d"];
   const tile = (x: number, y: number) => tileAt(world, x + ox / 8, y + oy / 8);
-  function grass(x: number, y: number, n: number) {
-    const leaf = upper ? "#657879" : "#457476";
-    for (let i = 0; i < n; i++) {
-      const q = x + floor(hash(i, y, 3) * 8),
-        h = hash(i, x) * 4;
-      line(q, y - 1, q + hash(i, x, 82) * 4 - 2, y - 1 - h, leaf);
-      if (i === 2) dot(q, y - 2 - h, "#a0a57b");
-    }
-  }
+  const grass: GrassTuft[] = [];
   function tendrils(x: number, y: number, l: number) {
     for (let j = 0; j < l; j++) {
       const xx = x + round(Math.sin(j * 0.53));
@@ -97,7 +90,17 @@ export function paintTerrain(p: Brush, world: EntityWorld, room: LevelRoom, sett
       r(x, y + 3, len, 1, "#70444a");
       r(x, y + 1, 1, 3, "#745052");
       if (g > 0.66) dot(x + 2, y + 2, "#d18c67");
-      if (!s && !l && !metal && !frost && g > 0.74) grass(x, y, 4);
+      const atEntrance = setting === "hall" && j === 18 && i >= 7 && i <= 9;
+      if (
+        !s &&
+        !l &&
+        !metal &&
+        !frost &&
+        (g > 0.74 || atEntrance) &&
+        !world.spikes.some((spike) => spike.x === ox + x && spike.y === oy + y - 8)
+      ) {
+        grass.push(new GrassTuft(x, y, upper));
+      }
       if (frost && h > 0.38) {
         r(x + 2, y + 1, 4, 1, "#e4f7ff");
         r(x + 3, y + 2, 2, round(h * 3), "#abc8d9");
@@ -165,4 +168,5 @@ export function paintTerrain(p: Brush, world: EntityWorld, room: LevelRoom, sett
       }
     });
   }
+  return grass;
 }

@@ -5,12 +5,14 @@ import type { EntityWorld } from "../../entities/EntityWorld";
 import { tileAt, TILE_SOLID } from "../../grid";
 import type { LevelRoom } from "../../level";
 import type { LightingSource } from "../../lighting/LightingSystem";
+import type { PlayerSnapshot } from "../../player/types";
 import { crystal } from "./crystals";
 import { paintPass } from "./exteriors";
 import { paintObservatory, paintWorks } from "./interiors";
 import { paintDepartureHall, paintViaduct } from "./landmarks";
 import { paintFlag, paintLookout, paintSignal } from "./lookout";
 import { brush, canvas, hash } from "./pixels";
+import { HangingLamp, RoomScenery } from "./scenery";
 import { studio, type Studio } from "./studio";
 import { paintTerrain } from "./terrain";
 import { paintForest, paintSky, type Setting } from "./valley";
@@ -75,7 +77,7 @@ function paintRoom(world: EntityWorld, room: LevelRoom) {
       paintPass(front, room.id, setting);
   }
   if (design && setting !== "summit") trailMark(front, world, room, design.shaft);
-  paintTerrain(ground, world, room, setting);
+  const grass = paintTerrain(ground, world, room, setting);
   const lamps = front.lamps.filter(
     ({ x, y }) =>
       tileAt(world, Math.floor((room.bounds.x + x) / 8), Math.floor((room.bounds.y + y) / 8)) !== TILE_SOLID,
@@ -84,6 +86,10 @@ function paintRoom(world: EntityWorld, room: LevelRoom) {
     room,
     setting,
     lamps,
+    scenery: new RoomScenery(
+      grass,
+      lamps.filter((lamp) => lamp instanceof HangingLamp),
+    ),
     machinery,
     sky: sky?.c.canvas,
     forest: forest?.c.canvas,
@@ -143,7 +149,28 @@ export class StationPainter {
     this.p = studio(brush(ctx));
   }
   prepare(room: LevelRoom) {
-    if (!this.cache.has(room)) this.cache.set(room, paintRoom(this.world, room));
+    let art = this.cache.get(room);
+    if (!art) {
+      art = paintRoom(this.world, room);
+      this.cache.set(room, art);
+    }
+    return art;
+  }
+  step(room: LevelRoom, player: PlayerSnapshot | undefined, dt: number) {
+    const { x, y } = room.bounds;
+    const body = player && {
+      left: player.left - x,
+      right: player.right - x,
+      top: player.top - y,
+      bottom: player.bottom - y,
+      vx: player.vx,
+      vy: player.vy,
+    };
+    this.prepare(room).scenery.step(body, dt);
+  }
+  resetScenery(room?: LevelRoom) {
+    if (room) this.cache.get(room)?.scenery.reset();
+    else for (const art of this.cache.values()) art.scenery.reset();
   }
   paint(cx: number, cy: number, time: number, signal = 0) {
     const { c, r, at } = this.p;
@@ -154,8 +181,7 @@ export class StationPainter {
       const dx = cx - x,
         dy = cy - y;
       if (dx >= w || dy >= h || dx <= -width || dy <= -height) continue;
-      this.prepare(room);
-      const art = this.cache.get(room)!;
+      const art = this.prepare(room);
       at(-dx, -dy, () => {
         c.beginPath();
         c.rect(0, 0, w, h);
@@ -167,6 +193,7 @@ export class StationPainter {
         art.machinery?.(this.p, time);
         c.drawImage(art.front, 0, 0);
         if (art.setting === "summit" && signal > 0) paintSignal(this.p, signal);
+        art.scenery.draw(this.p);
         ambience(this.p, art, time);
         c.drawImage(art.ground, 0, 0);
       });
@@ -203,8 +230,18 @@ export class StationView {
   get lights() {
     return this.painter.lights;
   }
+  step(room: LevelRoom, player: PlayerSnapshot | undefined, dt: number) {
+    this.painter.step(room, player, dt);
+  }
+  resetScenery() {
+    this.painter.resetScenery();
+    this.last = undefined;
+  }
   render(time: number, room: LevelRoom, signal = 0) {
     if (this.lastRoom !== room) {
+      // Finish the outgoing room's motion so returning to a cached room
+      // cannot resume a swing left over from an earlier visit.
+      if (this.lastRoom) this.painter.resetScenery(this.lastRoom);
       this.lastRoom = room;
       // Paint the next view on a quiet frame so the first pan doesn't have
       // to build several hundred tiles and the landscape at once.
