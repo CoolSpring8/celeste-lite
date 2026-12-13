@@ -50,10 +50,26 @@ describe("Math parity helpers", () => {
     expect(angleToVector(0.1, 240).y).toBe(23.96002197265625);
   });
 
-  test("dash aim rounds the angle plus offset before dividing into sectors", () => {
-    // Just either side of the boundary between left and up-left.
-    expect(dashDirection(-1, -0.4142134, 1)).toEqual({ x: -1, y: 0 });
-    expect(dashDirection(-1, -0.4142135, 1)).toEqual(dashDirection(-1, -1, 1));
+  test("dash aim uses float32 angles at the upper 17.5 and lower 22.5 degree boundaries", () => {
+    expect(dashDirection(-1, -0.3152987, 1)).toEqual({ x: -1, y: 0 });
+    expect(dashDirection(-1, -0.3152988, 1)).toEqual(dashDirection(-1, -1, 1));
+    expect(dashDirection(-1, 0.4142134, 1)).toEqual({ x: -1, y: 0 });
+    expect(dashDirection(-1, 0.4142135, 1)).toEqual(dashDirection(-1, 1, 1));
+  });
+
+  test("only the two upward diagonals widen, at both ends of the sector", () => {
+    for (const side of [-1, 1]) {
+      const angle = 20 * Math.PI / 180;
+      const near = Math.cos(angle);
+      const far = Math.sin(angle);
+      const upward = dashDirection(side, -1, 1);
+      expect(dashDirection(side * near, -far, 1)).toEqual(upward);
+      expect(dashDirection(side * far, -near, 1)).toEqual(upward);
+      expect(dashDirection(side * near, far, 1)).toEqual({ x: side, y: 0 });
+      expect(dashDirection(side * far, near, 1)).toEqual({ x: 0, y: 1 });
+      expect(dashDirection(side, -0.3, 1)).toEqual({ x: side, y: 0 });
+      expect(dashDirection(side * 0.3, -1, 1)).toEqual({ x: 0, y: -1 });
+    }
   });
 
   test("dash direction snaps to Monocle eight-way float32 vectors", () => {

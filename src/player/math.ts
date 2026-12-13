@@ -8,8 +8,9 @@ export const f32 = Math.fround;
 const HALF = f32(0.5);
 const ZERO = f32(0);
 const ONE = f32(1);
-const EIGHT_WAY_DIVIDER = f32((Math.PI * 2) / 8);
-const EIGHT_WAY_OFFSET = f32(EIGHT_WAY_DIVIDER / 2);
+const CARDINAL_TOLERANCE = f32(Math.PI / 8);
+const UPPER_CARDINAL_TOLERANCE = subFloat(CARDINAL_TOLERANCE, Math.PI / 36);
+const DIAGONAL = f32(Math.SQRT1_2);
 
 export function toFloat(value: number): number {
   return f32(value);
@@ -99,16 +100,14 @@ export function eightWayNormal(inputX: number, inputY: number): Vec2Like {
   }
 
   const angle = toFloat(Math.atan2(toFloat(inputY), toFloat(inputX)));
-  const slice = Math.floor(divFloat(addFloat(angle, EIGHT_WAY_OFFSET), EIGHT_WAY_DIVIDER));
-  const direction = angleToVector(mulFloat(slice, EIGHT_WAY_DIVIDER));
-
-  if (Math.abs(direction.x) < HALF) {
-    direction.x = 0;
-  } else if (Math.abs(direction.y) < HALF) {
-    direction.y = 0;
-  }
-
-  return direction;
+  // Upward diagonals get five extra degrees on each side. Fold the
+  // angle onto [0, pi] to measure distance to either horizontal axis.
+  const tolerance = angle < 0 ? UPPER_CARDINAL_TOLERANCE : CARDINAL_TOLERANCE;
+  const magnitude = Math.abs(angle);
+  if (magnitude < tolerance) return { x: 1, y: 0 };
+  if (subFloat(Math.PI, magnitude) < tolerance) return { x: -1, y: 0 };
+  if (Math.abs(subFloat(magnitude, Math.PI / 2)) < tolerance) return { x: 0, y: sign(inputY) };
+  return { x: sign(inputX) * DIAGONAL, y: sign(inputY) * DIAGONAL };
 }
 
 export function dashDirection(
