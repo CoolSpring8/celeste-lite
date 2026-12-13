@@ -93,21 +93,41 @@ export class HangingLamp {
     this.y = this.anchorY + this.length;
   }
 
+  // The swing is limited to 0.6 radians. The cord always has one pixel
+  // per row, with the same rounding as the line drawn by the pixel brush.
+  private cordX(row: number) {
+    const offset = ((this.x - this.anchorX) * (row - this.anchorY)) / (this.y - this.anchorY);
+    return Math.round(this.anchorX + offset);
+  }
+
+  private contactStrength(body: Contact) {
+    const frame = this.chandelier
+      ? overlaps(body, this.x - 11, this.y - 5, 23, 11)
+      : overlaps(body, this.x - 4, this.y - 4, 9, 8);
+    if (frame) return 1;
+
+    // A brush high on the cord has less leverage. Take only the lowest
+    // touched pixel, even if the runner overlaps several rows of chain.
+    const top = Math.max(this.anchorY, Math.floor(body.top));
+    const bottom = Math.min(this.y, Math.ceil(body.bottom) - 1);
+    for (let row = bottom; row >= top; row--) {
+      const x = this.cordX(row);
+      if (body.left < x + 1 && body.right > x) {
+        return 0.4 + 0.6 * (row - this.anchorY) / (this.y - this.anchorY);
+      }
+    }
+    return 0;
+  }
+
   step(body: Contact | undefined, dt: number) {
-    // Only the hanging glass and frame can be brushed. The cord and the
-    // pool of light below it are deliberately outside the contact area.
-    const hit =
-      body &&
-      (this.chandelier
-        ? overlaps(body, this.x - 11, this.y - 5, 23, 11)
-        : overlaps(body, this.x - 4, this.y - 4, 9, 8));
-    if (hit && !this.touching) {
+    const strength = body ? this.contactStrength(body) : 0;
+    if (body && strength > 0 && !this.touching) {
       const side = Math.sign(this.x - (body.left + body.right) / 2) || 1;
       const push = body.vx * 0.65 + side * Math.abs(body.vy) * 0.28;
       const limit = Math.min(92, this.length * 4);
-      this.speed += Math.max(-limit, Math.min(limit, push)) / this.length;
+      this.speed += strength * Math.max(-limit, Math.min(limit, push)) / this.length;
     }
-    this.touching = !!hit;
+    this.touching = strength > 0;
     if (this.speed === 0 && this.angle === 0) return;
     // Damped pendulum. Long cables swing more slowly than short chains.
     this.speed -= ((1450 / this.length) * Math.sin(this.angle) + 3.4 * this.speed) * dt;
@@ -131,7 +151,8 @@ export class HangingLamp {
       r(u - 3, v, 7, 3, "#241a29");
       r(u - 2, v, 5, 1, "#ba7452");
       for (let i = 4; i < this.length - 5; i += 4) {
-        dot(u + i * Math.sin(this.angle), v + i * Math.cos(this.angle), "#ad704d");
+        const row = v + Math.round(i * Math.cos(this.angle));
+        dot(this.cordX(row), row, "#ad704d");
       }
       for (const d of [-1, 1]) {
         const lampX = x + 9 * d;
