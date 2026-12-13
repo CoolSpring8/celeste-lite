@@ -8,6 +8,7 @@ import { ChapterProgress } from "./chapter/progress";
 import { COMPLETION_DELAY, CompletionView } from "./view/CompletionView";
 import { StationView } from "./view/station/StationView";
 import { MotionEffects } from "./view/motionEffects";
+import { ControlGuide } from "./view/ControlGuide";
 import { EntityWorld } from "./entities/EntityWorld";
 import { Grid } from "./entities/core/Grid";
 import { Hitbox } from "./entities/core/Hitbox";
@@ -245,6 +246,7 @@ export class GameScene extends Phaser.Scene {
   private hudText!: Phaser.GameObjects.Text;
   private readonly motion = new MotionEffects();
   private motionInk?: Phaser.GameObjects.Graphics;
+  private guide?: ControlGuide;
   private lighting?: LightingSystem;
   private displacement!: DisplacementSystem;
   private deathRespawnSequence: DeathRespawnSequenceState | null = null;
@@ -335,6 +337,9 @@ export class GameScene extends Phaser.Scene {
     this.hudText.setVisible(false);
 
     this.pauseOverlay = new PauseOverlay(this);
+    if (this.practice || this.currentRoom === this.rooms[0]) {
+      this.guide = new ControlGuide(this, this.gameOptions.keyboardBindings);
+    }
     this.spawnInitialPlayer();
     this.updateCamera(this.player.getSnapshot(), 0);
     this.renderFrame();
@@ -447,6 +452,11 @@ export class GameScene extends Phaser.Scene {
       );
       const died = spike && this.beginSpikeDeathRespawn(stepSnapshot, spike.dir);
       this.playerView.tick(stepSnapshot, stepEffects, this.fixedDt);
+      this.guide?.step(stepSnapshot, this.fixedDt);
+      if (this.guide?.finished) {
+        this.guide.destroy();
+        this.guide = undefined;
+      }
       effects.push(...stepEffects);
 
       const beganTransition = !died && this.tryStartRoomTransition(stepSnapshot);
@@ -528,6 +538,7 @@ export class GameScene extends Phaser.Scene {
     const snapshot = this.player.getSnapshot();
     this.playerView.render(snapshot);
     if (this.motionInk) this.motion.render(this.motionInk);
+    this.guide?.show(snapshot.inControl && !this.pauseMenu.isOpen && !this.debugInputs);
     this.renderLighting(snapshot);
     this.displacement.render();
     this.updateHUD(snapshot, effects);
@@ -715,6 +726,8 @@ export class GameScene extends Phaser.Scene {
     this.introIris?.destroy();
     this.motionInk?.destroy();
     this.motionInk = undefined;
+    this.guide?.destroy();
+    this.guide = undefined;
     this.lighting?.destroy();
     this.displacement?.destroy();
     this.completion?.destroy();
@@ -2045,6 +2058,7 @@ export class GameScene extends Phaser.Scene {
       ...this.gameOptions,
       keyboardBindings: bindings,
     });
+    this.guide?.paint(bindings);
     this.refreshKeyboardConfigScreen(this.pauseMenu.current);
   }
 

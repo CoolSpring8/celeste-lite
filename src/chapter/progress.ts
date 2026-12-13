@@ -49,34 +49,42 @@ export class ChapterProgress {
   }
 }
 
-export type TrailAction = "start" | "continue" | "practice";
 export class TrailMenu {
-  readonly choices: TrailAction[];
+  readonly choices = [
+    { action: "start", label: "Start Climb" },
+    { action: "select", label: "Select Room" },
+    { action: "practice", label: "Practice" },
+  ] as const;
   selection = 0;
+  pickingRoom = false;
   room: number;
 
   constructor(readonly progress: ChapterProgress) {
     this.room = progress.furthest;
-    this.choices = progress.lit
-      ? ["start", "continue", "practice"]
-      : this.room > 0
-      ? ["continue", "start", "practice"]
-      : ["start", "practice"];
   }
-  get action() {
-    return this.choices[this.selection];
-  }
+
   move(direction: number) {
-    this.selection = (this.selection + direction + this.choices.length) % this.choices.length;
+    if (this.pickingRoom) this.selectRoom(direction);
+    else this.selection = (this.selection + direction + this.choices.length) % this.choices.length;
   }
+
   selectRoom(direction: number) {
-    if (this.action !== "continue") return;
+    if (!this.pickingRoom) return;
     this.room = Math.max(0, Math.min(this.progress.furthest, this.room + direction));
   }
-  get start() {
-    return {
-      practice: this.action === "practice",
-      checkpoint: this.action === "continue" ? STATION_ROOMS[this.room].id : undefined,
-    };
+
+  confirm() {
+    if (this.pickingRoom) return { checkpoint: STATION_ROOMS[this.room].id };
+    const { action } = this.choices[this.selection];
+    if (action === "select") {
+      this.room = this.progress.furthest;
+      this.pickingRoom = true;
+      return null;
+    }
+    return { practice: action === "practice" };
+  }
+
+  cancel() {
+    this.pickingRoom = false;
   }
 }

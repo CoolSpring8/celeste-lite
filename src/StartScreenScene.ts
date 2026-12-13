@@ -9,7 +9,8 @@ export class StartScreenScene extends Phaser.Scene {
   private menu!: TrailMenu;
   private keys!: KeyBindings;
   private layer!: PixelLayer;
-  private base!: HTMLCanvasElement;
+  private base?: ReturnType<typeof paintTitle>;
+  private readonly seen = new WeakSet<KeyboardEvent>();
   private started = false;
   private lastFrame = -1;
 
@@ -21,7 +22,7 @@ export class StartScreenScene extends Phaser.Scene {
     this.menu = new TrailMenu(data?.progress ?? new ChapterProgress());
     this.keys = data?.keys ?? loadGameOptions().keyboardBindings;
     this.layer = new PixelLayer(this, "lantern-title", 1);
-    this.base = paintTitle(this.keys);
+    this.base = paintTitle();
     this.started = false;
     this.lastFrame = -1;
     this.update(0);
@@ -29,20 +30,24 @@ export class StartScreenScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.input.keyboard?.off("keydown", this.onKeyDown, this);
       this.layer.destroy();
+      this.base = undefined;
     });
   }
 
   update(time: number): void {
     // The static painting is cached. Snow, the flag and the lamp redraw at 20 Hz.
     const frame = Math.floor(time / 50);
-    if (this.lastFrame === frame) return;
+    if (!this.base || this.lastFrame === frame) return;
     this.lastFrame = frame;
     paintTitleFrame(this.layer.brush, this.base, this.menu, frame / 20);
     this.layer.refresh();
   }
 
   private onKeyDown(event: KeyboardEvent): void {
-    if (event.repeat || this.started) return;
+    // Phaser can replay earlier events in the same queue when several
+    // keys arrive between renders. Each physical press gets one action.
+    if (event.repeat || this.started || this.seen.has(event)) return;
+    this.seen.add(event);
     const { code } = event;
     if (code === "ArrowUp" || this.keys.up.includes(code)) this.menu.move(-1);
     else if (code === "ArrowDown" || this.keys.down.includes(code)) this.menu.move(1);
@@ -54,9 +59,13 @@ export class StartScreenScene extends Phaser.Scene {
       code === "NumpadEnter" ||
       this.keys.confirm.includes(code)
     ) {
-      this.started = true;
-      this.scene.start("GameScene", { ...this.menu.start, progress: this.menu.progress });
-    } else return;
+      const start = this.menu.confirm();
+      if (start) {
+        this.started = true;
+        this.scene.start("GameScene", { ...start, progress: this.menu.progress });
+      }
+    } else if (code === "Escape" || this.keys.cancel.includes(code)) this.menu.cancel();
+    else return;
     event.preventDefault();
     this.lastFrame = -1;
   }

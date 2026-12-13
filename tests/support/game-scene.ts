@@ -80,6 +80,12 @@ async function loadGameScene(): Promise<GameSceneConstructor> {
   return gameScenePromise;
 }
 
+export async function createTitleHarness() {
+  mock.module("phaser", phaserMock);
+  const { StartScreenScene } = await import("../../src/StartScreenScene.ts");
+  return new StartScreenScene();
+}
+
 export async function createSceneHarness(): Promise<InstanceType<GameSceneConstructor> & Record<string, unknown>> {
   const GameScene = await loadGameScene();
   const scene = new GameScene() as InstanceType<GameSceneConstructor> & Record<string, unknown>;

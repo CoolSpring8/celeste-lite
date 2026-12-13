@@ -1,8 +1,8 @@
 import type { TrailMenu } from "../chapter/progress";
-import { STATION_ROOMS } from "../chapter/rooms";
+import { buildChapter, STATION_ROOMS, SUMMIT } from "../chapter/rooms";
 import { COLORS } from "../constants";
-import { keyDisplayName, type KeyBindings } from "../input/keybindings";
-import { focus, gold, ink, keycap, keycapWidth, lettering, measure, mist, paper, star } from "./lettering";
+import { StationPainter } from "./station/StationView";
+import { focus, gold, ink, lettering, measure, paper, star } from "./lettering";
 import { playerInk } from "./playerArt";
 import { beacon, paintFlag } from "./station/lookout";
 import { brush, canvas, hash, type Brush } from "./station/pixels";
@@ -46,71 +46,68 @@ function wordmark(p: Brush) {
   r(center + 8, 86, 25, 1, "#bd7555");
 }
 
-const arrows: Record<string, string> = {
-  ArrowLeft: "←",
-  ArrowRight: "→",
-  ArrowUp: "↑",
-  ArrowDown: "↓",
-};
+// Only build a preview when the room picker is open. Retain the small
+// postcards instead of keeping another chapter's full-size room layers.
+class RoomPreviews {
+  private level?: ReturnType<typeof buildChapter>;
+  private cards = new Map<number, HTMLCanvasElement>();
 
-function keyName([code]: string[]) {
-  return code ? arrows[code] ?? keyDisplayName(code) : "-";
-}
-
-function compact(name: string) {
-  return name
-    .replace("SHIFT", "SHF")
-    .replace("CTRL", "CTL")
-    .replace("PAGE ", "PG")
-    .replace("DOWN", "DN")
-    .replace("NUM ", "N")
-    .replace("BACKSPACE", "BKSP")
-    .replace(/ /g, "")
-    .slice(0, 4);
-}
-
-// Space, modifiers and paired movement keys take different amounts of room.
-// Shorten the widest captions only when the five actions no longer fit.
-export function titleControls(bindings: KeyBindings) {
-  const left = keyName(bindings.left);
-  const right = keyName(bindings.right);
-  const guide = [
-    [left === "←" && right === "→" ? "↔" : left + "/" + right, "Move"],
-    [keyName(bindings.jump), "Jump"],
-    [keyName(bindings.dash), "Dash"],
-    [keyName(bindings.grab), "Grab"],
-    [keyName(bindings.pause), "Pause"],
-  ].map(([key, label]) => ({ key, label, width: keycapWidth(key) + 3 + measure(label) }));
-  let total = guide.reduce((sum, item) => sum + item.width, 0);
-  for (const item of [...guide].sort((a, b) => measure(b.key) - measure(a.key))) {
-    if (total <= 284) break;
-    const short =
-      item.label === "Move"
-        ? compact(left).slice(0, 2) + "/" + compact(right).slice(0, 2)
-        : compact(item.key);
-    if (measure(short) >= measure(item.key)) continue;
-    const saved = keycapWidth(item.key) - keycapWidth(short);
-    item.key = short;
-    item.width -= saved;
-    total -= saved;
-  }
-  const gap = (304 - total) / (guide.length - 1);
-  let x = 8;
-  return guide.map((item) => {
-    const position = Math.round(x);
-    x += item.width + gap;
-    return { ...item, x: position };
-  });
-}
-
-function keyGuide(p: Brush, bindings: KeyBindings) {
-  for (const { x, key, label } of titleControls(bindings)) {
-    const w = keycap(p, x, 162, key);
-    lettering(p, label, x + w + 3, 165, mist, { align: "left", shadow: ink });
+  get(index: number, lit: boolean) {
+    const cached = this.cards.get(index);
+    if (cached) return cached;
+    this.level ??= buildChapter();
+    const room = this.level.rooms[index];
+    const { x, y, w, h } = room.bounds;
+    const entry = room.checkpoint!;
+    const scene = canvas(320, 180);
+    const painter = new StationPainter(this.level.world, [room], scene.getContext("2d")!);
+    painter.paint(
+      Math.min(Math.max(entry.x - 160, x), x + w - 320),
+      Math.min(Math.max(entry.y - 90, y), y + h - 180),
+      1,
+      lit && room.id === SUMMIT.id ? 3 : 0,
+    );
+    const card = canvas(144, 81);
+    const c = card.getContext("2d")!;
+    c.imageSmoothingEnabled = true;
+    c.imageSmoothingQuality = "medium";
+    c.drawImage(scene, 0, 0, card.width, card.height);
+    this.cards.set(index, card);
+    return card;
   }
 }
 
-export function paintTitle(bindings: KeyBindings) {
+function picker(p: Brush, menu: TrailMenu, previews: RoomPreviews) {
+  const { c, r, line } = p;
+  const room = STATION_ROOMS[menu.room];
+  const count = STATION_ROOMS.length;
+  lettering(p, "Select Room", center, 15, paper, { scale: 2, spacing: 2, shadow: ink });
+  lettering(p, String(menu.room + 1).padStart(2, "0") + " / " + count, center, 36, gold, { shadow: ink });
+  r(center - 75, 48, 150, 87, ink);
+  r(center - 74, 49, 148, 85, "#b07c62");
+  r(center - 73, 50, 146, 83, "#312239");
+  c.drawImage(previews.get(menu.room, menu.progress.lit), center - 72, 51);
+  for (const d of [-1, 1]) {
+    r(center + (d > 0 ? 27 : -65), 39, 38, 1, "#a0665d");
+    star(p, center + 68 * d, 39);
+    if (d < 0 ? menu.room === 0 : menu.room === menu.progress.furthest) continue;
+    const x = center + d * 82;
+    for (let i = 0; i < 2; i++) {
+      line(x + d * i, 87, x + d * (i + 4), 91, gold);
+      line(x + d * (i + 4), 91, x + d * i, 95, gold);
+    }
+  }
+  lettering(p, room.title, center, 142, paper, { bold: true, spacing: 2, shadow: ink });
+  const start = center - (count - 1) * 4;
+  r(start, 161, (count - 1) * 8, 1, "#574157");
+  for (let i = 0; i < count; i++) {
+    const x = start + 8 * i;
+    if (i === menu.room) star(p, x, 161, paper, 3);
+    else r(x - 1, 160, 3, 3, i <= menu.progress.furthest ? "#e8a268" : "#604760");
+  }
+}
+
+export function paintTitle() {
   const sheet = canvas(320, 180);
   const p = studio(brush(sheet.getContext("2d")!));
   const { r, line, shape, tree, at, post, rail, wire, alpha, c } = p;
@@ -173,15 +170,22 @@ export function paintTitle(bindings: KeyBindings) {
   shade.addColorStop(1, "#26132a00");
   c.fillStyle = shade;
   c.fillRect(0, 0, 190, 180);
-  for (let y = 110; y < 180; y++) alpha(Math.min(1, (y - 110) / 49), () => r(0, y, 320, 1, "#131125"));
-  wordmark(p);
-  keyGuide(p, bindings);
-  return sheet;
+  for (let y = 115; y < 180; y++) alpha((y - 115) / 80, () => r(0, y, 320, 1, "#131125"));
+  const main = canvas(320, 180);
+  const face = brush(main.getContext("2d")!);
+  face.c.drawImage(sheet, 0, 0);
+  face.at(0, 7, () => wordmark(face));
+  return { backdrop: sheet, main, previews: new RoomPreviews() };
 }
 
-export function paintTitleFrame(p: Brush, base: HTMLCanvasElement, menu: TrailMenu, time: number) {
+export function paintTitleFrame(
+  p: Brush,
+  base: ReturnType<typeof paintTitle>,
+  menu: TrailMenu,
+  time: number,
+) {
   const { alpha, dot, glow } = p;
-  p.c.drawImage(base, 0, 0);
+  p.c.drawImage(menu.pickingRoom ? base.backdrop : base.main, 0, 0);
   paintFlag(p, 253, 7, time);
   glow(253, 63, 44, "#ff9338", 0.1 + 0.047 * Math.sin(time * 2.2));
   for (let i = 0; i < 34; i++) {
@@ -189,31 +193,15 @@ export function paintTitleFrame(p: Brush, base: HTMLCanvasElement, menu: TrailMe
     const x = 149 + hash(i, 8) * 172 + Math.sin(i + time) * 4;
     alpha(0.23 + 0.19 * Math.sin(time + i), () => dot(x, y, "#fff1d5"));
   }
-  for (const [i, action] of menu.choices.entries()) {
-    const selected = i === menu.selection;
-    const label =
-      action === "practice"
-        ? "Practice"
-        : action === "start"
-        ? menu.progress.lit
-          ? "Climb again"
-          : "Start climb"
-        : menu.progress.lit
-        ? "Select room"
-        : "Continue";
-    const y = menu.choices.length === 2 ? 101 + 19 * i : 96 + i * 15;
-    const style = { bold: true, spacing: 2, shadow: ink };
-    lettering(p, label, center, y, selected ? paper : "#bab2d1", style);
-    if (selected) focus(p, center, y + 3, measure(label, style));
+  if (menu.pickingRoom) {
+    picker(p, menu, base.previews);
+    return;
   }
-  if (menu.action === "continue") {
-    const room = STATION_ROOMS[menu.room];
-    const marker =
-      (menu.room > 0 ? "< " : "") + room.title + (menu.room < menu.progress.furthest ? " >" : "");
-    lettering(p, marker, center, 144, gold, { shadow: ink });
-  } else {
-    lettering(p, menu.action === "practice" ? "4 practice rooms" : "C / Enter to start", center, 144, gold, {
-      shadow: ink,
-    });
+  for (const [i, { label }] of menu.choices.entries()) {
+    const selected = i === menu.selection;
+    const y = 109 + i * 19;
+    const style = { bold: true, spacing: 2, shadow: ink };
+    lettering(p, label, center, y, selected ? paper : "#c2bbd5", style);
+    if (selected) focus(p, center, y + 3, measure(label, style));
   }
 }
