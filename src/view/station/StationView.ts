@@ -9,7 +9,7 @@ import { crystal } from "./crystals";
 import { paintPass } from "./exteriors";
 import { paintObservatory, paintWorks } from "./interiors";
 import { paintDepartureHall, paintViaduct } from "./landmarks";
-import { paintLookout, paintSignal } from "./lookout";
+import { paintFlag, paintLookout, paintSignal } from "./lookout";
 import { brush, canvas, hash } from "./pixels";
 import { studio, type Studio } from "./studio";
 import { paintTerrain } from "./terrain";
@@ -52,6 +52,7 @@ function paintRoom(world: EntityWorld, room: LevelRoom) {
     paintSky(sky, room.id, setting);
     paintForest(forest, setting, room.id === "viaduct" || setting === "summit" ? 0 : hash(w, h) * 2);
   }
+  let machinery: ReturnType<typeof paintWorks>;
   switch (setting) {
     case "hall":
       paintDepartureHall(front);
@@ -65,7 +66,7 @@ function paintRoom(world: EntityWorld, room: LevelRoom) {
       break;
     case "works":
     case "upper":
-      paintWorks(front, room.id);
+      machinery = paintWorks(front, room.id);
       break;
     case "summit":
       paintLookout(front);
@@ -83,6 +84,7 @@ function paintRoom(world: EntityWorld, room: LevelRoom) {
     room,
     setting,
     lamps,
+    machinery,
     sky: sky?.c.canvas,
     forest: forest?.c.canvas,
     front: front.c.canvas,
@@ -96,6 +98,7 @@ function ambience(p: Studio, art: RoomArt, t: number) {
   const { alpha, r, dot, glow } = p;
   const snow = art.setting === "ice" || art.setting === "summit";
   const inside = ["hall", "works", "upper", "glass"].includes(art.setting);
+  if (art.setting === "summit") paintFlag(p, 232, 8, t);
   for (const { x, y } of art.lamps) {
     glow(x, y, 16, "#ffbb50", 0.09 + 0.04 * Math.sin(t * 2 + x) + 0.016 * Math.cos(t * 5 + y));
   }
@@ -161,6 +164,7 @@ export class StationPainter {
           travelY = Math.max(0, Math.min(dy, h - height));
         if (art.sky) c.drawImage(art.sky, Math.round(travelX * 0.84), Math.round(travelY * 0.82));
         if (art.forest) c.drawImage(art.forest, Math.round(travelX * 0.48), Math.round(travelY * 0.52));
+        art.machinery?.(this.p, time);
         c.drawImage(art.front, 0, 0);
         if (art.setting === "summit" && signal > 0) paintSignal(this.p, signal);
         ambience(this.p, art, time);

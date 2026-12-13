@@ -1,4 +1,4 @@
-import { hash, mix } from "./pixels";
+import { hash, mix, type Brush } from "./pixels";
 import type { Studio } from "./studio";
 
 function home(p: Studio, lit: boolean) {
@@ -122,14 +122,6 @@ export function beacon(p: Studio, lit: boolean) {
   for (const d of [-18, -8, 7, 17]) line(x, 25, x + d, 44, "#905143");
   r(x - 3, 21, 7, 6, dark);
   r(x, 7, 1, 16, dark);
-  shape(
-    [
-      [x + 1, 8],
-      [x + 15, 11],
-      [x + 1, 14],
-    ],
-    "#c86253",
-  );
   r(x - 3, 22, 7, 1, "#ba6952");
   arch(x, 119, 7, 136, 3);
   r(x - 6, 117, 13, 19, "#171222");
@@ -141,6 +133,20 @@ export function beacon(p: Studio, lit: boolean) {
     glow(x - 20, 116, 59, "#f18548", 0.16);
   }
 }
+
+// Keep the hoist taut. Only the narrow end catches the wind.
+export function paintFlag(p: Brush, x: number, y: number, time: number) {
+  const phase = Math.floor(time * 8) * 0.48;
+  for (let i = 0; i < 15; i++) {
+    const wave = Math.sin(i * 0.44 - phase);
+    const top = y + Math.round(i * (0.19 + 0.12 * wave));
+    const h = 6 - Math.floor(i / 2.8);
+    p.r(x + 1 + i, top, 1, h, wave > 0 ? "#c4594b" : "#dc6e4f");
+    p.dot(x + 1 + i, top, wave > 0 ? "#e68052" : "#ffab69");
+    if (h > 2) p.dot(x + 1 + i, top + h - 1, "#923849");
+  }
+}
+
 // The signal travels back down the cable to the first room. Keep the sky,
 // pilot flame and house visible under it at all times.
 export function paintSignal(p: Studio, seconds: number) {

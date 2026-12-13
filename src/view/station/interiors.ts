@@ -1,4 +1,4 @@
-import { hash, mix } from "./pixels";
+import { brush, canvas, hash, mix, type Brush } from "./pixels";
 import type { Studio } from "./studio";
 
 const ink = "#171524",
@@ -16,10 +16,10 @@ function masonry(p: Studio, w: number, h: number, cool = false) {
   glow(w * 0.5, h * 0.6, 125, cool ? "#8167c1" : "#ea6547", 0.1);
 }
 
-// Each flywheel has a stationary housing and a painted crank. The dark hubs,
-// belts and chain guides all sit behind the bright climbable faces.
-function wheel(p: Studio, x: number, y: number, radius: number, spokes = 8) {
-  const { disc, line, dot, glow } = p;
+// Punch out the wheel hubs before painting the belts and foreground pipes.
+// The moving spokes stay behind that hardware at every angle.
+function housing(p: Studio, x: number, y: number, radius: number, spokes: number) {
+  const { disc, line, c } = p;
   const point = (angle: number, r: number) => [x + r * Math.cos(angle), y + r * Math.sin(angle)] as const;
   disc(x, y, radius + 4, radius + 4, "#181323");
   for (let n = 0; n < spokes * 3; n++) {
@@ -33,9 +33,19 @@ function wheel(p: Studio, x: number, y: number, radius: number, spokes = 8) {
     [6, "#241926"],
   ] as const)
     disc(x, y, radius - d, radius - d, col);
+  c.save();
+  c.globalCompositeOperation = "destination-out";
+  disc(x, y, radius - 6, radius - 6, ink);
+  c.restore();
+}
+
+function wheel(p: Brush, x: number, y: number, radius: number, spokes: number, angle: number) {
+  const { line, dot, disc, glow } = p;
+  disc(x, y, radius, radius, "#241926");
   for (let i = 0; i < spokes; i++) {
-    const t = ((i + 0.15) * Math.PI * 2) / spokes;
-    const [xx, yy] = point(t, radius - 4);
+    const t = ((i + 0.15) * Math.PI * 2) / spokes + angle;
+    const xx = x + Math.cos(t) * (radius - 9),
+      yy = y + Math.sin(t) * (radius - 9);
     line(x - 2, y - 2, xx - 2, yy - 2, "#683842", 4);
     line(x - 1, y - 1, xx - 1, yy - 1, "#402637", 3);
     dot(xx, yy, "#bd7359");
@@ -86,6 +96,11 @@ export function paintWorks(p: Studio, id: string) {
   const { width: w, height: h } = p.c.canvas;
   const { r, line, wire, pipe, hanging, vent, rail, alpha, shape, glow } = p;
   const upper = id === "cables" || id === "drain";
+  const rotors: [number, number, number, number][] = [];
+  const fitWheel = (x: number, y: number, radius: number, spokes = 8) => {
+    housing(p, x, y, radius, spokes);
+    rotors.push([x, y, radius, spokes]);
+  };
   masonry(p, w, h, upper);
   for (let x = 11; x < w; x += 80) {
     pipe(x, -8, h + 20, 11);
@@ -102,8 +117,8 @@ export function paintWorks(p: Studio, id: string) {
   switch (id) {
     case "dynamo":
       boiler(p, 237, 89, 26, 70);
-      wheel(p, 100, 119, 51);
-      wheel(p, 159, 65, 24, 6);
+      fitWheel(100, 119, 51);
+      fitWheel(159, 65, 24, 6);
       line(54, 91, 142, 45, ink, 3);
       line(133, 159, 177, 76, ink, 3);
       vent(35, 71, 28, 25);
@@ -120,8 +135,8 @@ export function paintWorks(p: Studio, id: string) {
         [343, 100],
       ])
         chain(p, x, y);
-      wheel(p, 209, 103, 37);
-      wheel(p, 253, 129, 17, 5);
+      fitWheel(209, 103, 37);
+      fitWheel(253, 129, 17, 5);
       hanging(39, 86);
       hanging(134, 49);
       hanging(373, 109);
@@ -137,8 +152,8 @@ export function paintWorks(p: Studio, id: string) {
         r(130, y, 73, 4, ink);
         r(136, y, 58, 1, "#683d40");
       }
-      wheel(p, 157, 200, 48);
-      wheel(p, 60, 121, 29);
+      fitWheel(157, 200, 48);
+      fitWheel(60, 121, 29);
       chain(p, 236, 74);
       hanging(40, 177);
       hanging(264, 105);
@@ -177,8 +192,8 @@ export function paintWorks(p: Studio, id: string) {
       break;
     case "cables":
       boiler(p, 152, 211, 39, 65);
-      wheel(p, 208, 59, 44);
-      wheel(p, 72, 108, 34);
+      fitWheel(208, 59, 44);
+      fitWheel(72, 108, 34);
       for (const x of [147, 153, 165, 249, 254]) r(x, 0, 2, 168, ink);
       chain(p, 48, 152);
       chain(p, 231, 146);
@@ -191,6 +206,24 @@ export function paintWorks(p: Studio, id: string) {
   wire(-5, 10, w * 0.43, -25, 57, ink, 2);
   wire(w * 0.49, -22, w + 3, 17, 51, "#181425", 2);
   wire(w * 0.44, -30, w, 10, 56, "#28162b");
+
+  if (rotors.length === 0) return;
+  const plate = canvas(w, h);
+  const back = brush(plate.getContext("2d")!);
+  let previous = -1;
+  return (target: Brush, seconds: number) => {
+    // Drive the paired wheels at a common rim speed. Quantize the subtle
+    // background motion separately from the 60 Hz player animation.
+    const tick = Math.floor(seconds * 10);
+    if (tick !== previous) {
+      previous = tick;
+      back.c.clearRect(0, 0, w, h);
+      rotors.forEach(([x, y, radius, spokes], i) => {
+        wheel(back, x, y, radius, spokes, ((i ? -1 : 1) * tick * 0.65) / radius);
+      });
+    }
+    target.c.drawImage(plate, 0, 0);
+  };
 }
 
 function chart(p: Studio, x: number, y: number) {

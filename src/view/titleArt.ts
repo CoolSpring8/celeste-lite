@@ -4,7 +4,7 @@ import { COLORS } from "../constants";
 import { keyDisplayName, type KeyBindings } from "../input/keybindings";
 import { focus, gold, ink, keycap, lettering, measure, mist, paper, star } from "./lettering";
 import { playerInk } from "./playerArt";
-import { beacon } from "./station/lookout";
+import { beacon, paintFlag } from "./station/lookout";
 import { brush, canvas, hash, type Brush } from "./station/pixels";
 import { studio } from "./station/studio";
 import { paintForest, paintSky } from "./station/valley";
@@ -135,6 +135,7 @@ export function paintTitle(bindings: KeyBindings) {
 export function paintTitleFrame(p: Brush, base: HTMLCanvasElement, menu: TrailMenu, time: number) {
   const { alpha, dot, glow } = p;
   p.c.drawImage(base, 0, 0);
+  paintFlag(p, 253, 7, time);
   glow(253, 63, 44, "#ff9338", 0.1 + 0.047 * Math.sin(time * 2.2));
   for (let i = 0; i < 34; i++) {
     const y = (hash(i, 79) * 150 + time * (4 + hash(i, 99) * 10)) % 150;
