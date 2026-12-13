@@ -39,7 +39,17 @@ import {
 } from "./pause/menu";
 import { UnpauseRecovery } from "./pause/unpauseRecovery";
 import { clampRespawnSource, type PlayerIntroType } from "./player/intro";
-import { addFloat, approach, maxFloat, stepTimer, toFloat } from "./player/math";
+import {
+  addFloat,
+  clamp01Float,
+  clampFloat,
+  lerp,
+  maxFloat,
+  minFloat,
+  stepTimer,
+  subFloat,
+  toFloat,
+} from "./player/math";
 import { Player } from "./player/Player";
 import { InputState, PlayerEffect } from "./player/types";
 import { InputHistoryView } from "./view/InputHistoryView";
@@ -107,14 +117,8 @@ interface IntroIrisState {
   elapsed: number;
 }
 
-const CAMERA_SMOOTH_BASE = 0.01;
-const CAMERA_SETTLE_EPSILON = 0.75;
+const CAMERA_SMOOTH_BASE = toFloat(0.01);
 const CAMERA_BOOST_UPWARD_MAX_Y_OFFSET = 48;
-const CAMERA_FOOT_ANCHOR_Y = Math.round(VIEWPORT.height * 0.46);
-const CAMERA_PLAYER_MARGIN_X = 12;
-const CAMERA_PLAYER_MARGIN_TOP = 18;
-const CAMERA_PLAYER_MARGIN_BOTTOM = 20;
-const CAMERA_VERTICAL_VISIBILITY_CATCHUP = 60;
 const ROOM_TRANSITION_DURATION = 0.65;
 const ROOM_TOP_CLIMB_MARGIN = 8;
 const TILE_TEXTURE_KEY = "level-tiles";
@@ -605,8 +609,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   setCameraOffset(x: number, y: number): void {
-    this.world.cameraController.offsetX = x;
-    this.world.cameraController.offsetY = y;
+    this.world.cameraController.offsetX = toFloat(x);
+    this.world.cameraController.offsetY = toFloat(y);
   }
 
   setCameraAnchor(
@@ -617,10 +621,10 @@ export class GameScene extends Phaser.Scene {
     opts?: { ignoreX?: boolean; ignoreY?: boolean },
   ): void {
     const controller = this.world.cameraController;
-    controller.anchorX = x;
-    controller.anchorY = y;
-    controller.anchorLerpX = Phaser.Math.Clamp(lerpX, 0, 1);
-    controller.anchorLerpY = Phaser.Math.Clamp(lerpY, 0, 1);
+    controller.anchorX = toFloat(x);
+    controller.anchorY = toFloat(y);
+    controller.anchorLerpX = clamp01Float(lerpX);
+    controller.anchorLerpY = clamp01Float(lerpY);
     controller.anchorIgnoreX = !!opts?.ignoreX;
     controller.anchorIgnoreY = !!opts?.ignoreY;
   }
@@ -1398,40 +1402,26 @@ export class GameScene extends Phaser.Scene {
     // Phaser's roundPixels writes floored scroll back during preRender.
     // Keep the fractional position on the controller for the next tick.
     const camera = this.world.cameraController;
-    camera.x = x;
-    camera.y = y;
-    this.cameras.main.setScroll(Math.floor(x), Math.floor(y));
+    camera.x = toFloat(x);
+    camera.y = toFloat(y);
+    this.cameras.main.setScroll(Math.floor(camera.x), Math.floor(camera.y));
   }
 
   private updateCamera(
     snapshot: ReturnType<Player["getSnapshot"]>,
     dt: number,
-    room: LevelRoom = this.currentRoom,
   ): void {
-    const camera = this.world.cameraController;
-    const roomBounds = this.cameraScrollBounds(room);
-    const target = this.computeCameraTarget(snapshot, room);
-
-    let nextX = target.x;
-    let nextY = target.y;
-
-    if (!this.forceCameraSnapNextFrame) {
-      const smooth = 1 - Math.pow(CAMERA_SMOOTH_BASE, dt);
-      nextX = camera.x + (target.x - camera.x) * smooth;
-      nextY = camera.y + (target.y - camera.y) * smooth;
-      if (Math.abs(target.x - nextX) < CAMERA_SETTLE_EPSILON) {
-        nextX = target.x;
-      }
-      if (Math.abs(target.y - nextY) < CAMERA_SETTLE_EPSILON) {
-        nextY = target.y;
-      }
+    const target = this.computeCameraTarget(snapshot, this.currentRoom);
+    if (this.forceCameraSnapNextFrame) {
+      this.setCameraPosition(target.x, target.y);
+      this.forceCameraSnapNextFrame = false;
+      return;
     }
 
-    nextX = this.keepPlayerHorizontallyVisible(snapshot, nextX, roomBounds);
-    nextY = this.keepPlayerVerticallyVisible(snapshot, nextY, roomBounds, dt);
-
-    this.setCameraPosition(nextX, nextY);
-    this.forceCameraSnapNextFrame = false;
+    // Player.Update casts the power to float before subtracting it from 1f.
+    const smooth = subFloat(1, Math.pow(CAMERA_SMOOTH_BASE, toFloat(dt)));
+    const camera = this.world.cameraController;
+    this.setCameraPosition(lerp(camera.x, target.x, smooth), lerp(camera.y, target.y, smooth));
   }
 
   private cameraScrollBounds(room: LevelRoom): CameraScrollBounds {
@@ -1443,83 +1433,47 @@ export class GameScene extends Phaser.Scene {
     };
   }
 
-  private keepPlayerHorizontallyVisible(
-    snapshot: ReturnType<Player["getSnapshot"]>,
-    scrollX: number,
-    bounds: CameraScrollBounds,
-  ): number {
-    const minScrollX = snapshot.right - (VIEWPORT.width - CAMERA_PLAYER_MARGIN_X);
-    const maxScrollX = snapshot.left - CAMERA_PLAYER_MARGIN_X;
-    return Phaser.Math.Clamp(
-      Phaser.Math.Clamp(scrollX, minScrollX, maxScrollX),
-      bounds.minX,
-      bounds.maxX,
-    );
-  }
-
-  private keepPlayerVerticallyVisible(
-    snapshot: ReturnType<Player["getSnapshot"]>,
-    scrollY: number,
-    bounds: CameraScrollBounds,
-    dt: number,
-  ): number {
-    const minScrollY = snapshot.bottom - (VIEWPORT.height - CAMERA_PLAYER_MARGIN_BOTTOM);
-    const maxScrollY = snapshot.top - CAMERA_PLAYER_MARGIN_TOP;
-    const maxDelta = CAMERA_VERTICAL_VISIBILITY_CATCHUP * dt;
-
-    let nextY = scrollY;
-    if (nextY < minScrollY) {
-      nextY = approach(nextY, minScrollY, maxDelta);
-    } else if (nextY > maxScrollY) {
-      nextY = approach(nextY, maxScrollY, maxDelta);
-    }
-
-    return Phaser.Math.Clamp(nextY, bounds.minY, bounds.maxY);
-  }
-
   private computeCameraTarget(
     snapshot: ReturnType<Player["getSnapshot"]>,
     room: LevelRoom,
   ): Phaser.Math.Vector2 {
     const controller = this.world.cameraController;
     const roomBounds = this.cameraScrollBounds(room);
-    let targetX = snapshot.centerX - VIEWPORT.width * 0.5;
-    let targetY = snapshot.bottom - CAMERA_FOOT_ANCHOR_Y;
-
-    targetX += controller.offsetX;
-    targetY += controller.offsetY;
+    // Player.CameraTarget uses the actor's origin at the feet, including while ducking.
+    let targetX = addFloat(subFloat(snapshot.x, VIEWPORT.width / 2), controller.offsetX);
+    let targetY = addFloat(subFloat(snapshot.y, VIEWPORT.height / 2), controller.offsetY);
 
     if (controller.anchorLerpX > 0 || controller.anchorLerpY > 0) {
       if (controller.anchorIgnoreX && !controller.anchorIgnoreY) {
-        targetY = Phaser.Math.Linear(targetY, controller.anchorY, controller.anchorLerpY);
+        targetY = lerp(targetY, controller.anchorY, controller.anchorLerpY);
       } else if (!controller.anchorIgnoreX && controller.anchorIgnoreY) {
-        targetX = Phaser.Math.Linear(targetX, controller.anchorX, controller.anchorLerpX);
+        targetX = lerp(targetX, controller.anchorX, controller.anchorLerpX);
       } else {
-        targetX = Phaser.Math.Linear(targetX, controller.anchorX, controller.anchorLerpX);
-        targetY = Phaser.Math.Linear(targetY, controller.anchorY, controller.anchorLerpY);
+        targetX = lerp(targetX, controller.anchorX, controller.anchorLerpX);
+        targetY = lerp(targetY, controller.anchorY, controller.anchorLerpY);
       }
     }
 
-    let clampedX = Phaser.Math.Clamp(targetX, roomBounds.minX, roomBounds.maxX);
-    let clampedY = Phaser.Math.Clamp(targetY, roomBounds.minY, roomBounds.maxY);
+    let clampedX = clampFloat(targetX, roomBounds.minX, roomBounds.maxX);
+    let clampedY = clampFloat(targetY, roomBounds.minY, roomBounds.maxY);
 
     if (controller.lockMode !== "none") {
       if (controller.lockMode !== "boostSequence") {
-        clampedX = Math.max(clampedX, controller.x);
+        clampedX = maxFloat(clampedX, controller.x);
       }
 
       if (controller.lockMode === "finalBoss") {
-        clampedY = Math.max(clampedY, controller.y);
+        clampedY = maxFloat(clampedY, controller.y);
       } else if (controller.lockMode === "boostSequence") {
-        controller.upwardMaxY = Math.min(
-          controller.y + CAMERA_BOOST_UPWARD_MAX_Y_OFFSET,
+        controller.upwardMaxY = minFloat(
+          addFloat(controller.y, CAMERA_BOOST_UPWARD_MAX_Y_OFFSET),
           controller.upwardMaxY,
         );
-        clampedY = Math.min(clampedY, controller.upwardMaxY);
+        clampedY = minFloat(clampedY, controller.upwardMaxY);
       }
     }
 
-    clampedX = Phaser.Math.Clamp(clampedX, roomBounds.minX, roomBounds.maxX);
+    clampedX = clampFloat(clampedX, roomBounds.minX, roomBounds.maxX);
     clampedY = this.applyKillboxSafety(snapshot, clampedY, roomBounds.minY, roomBounds.maxY);
     return new Phaser.Math.Vector2(clampedX, clampedY);
   }
@@ -1530,8 +1484,6 @@ export class GameScene extends Phaser.Scene {
     minY: number,
     maxY: number,
   ): number {
-    if (this.world.cameraKillboxes.length === 0) return targetY;
-
     let safeY = targetY;
 
     for (const box of this.world.cameraKillboxes) {
@@ -1542,10 +1494,10 @@ export class GameScene extends Phaser.Scene {
       if (!overlapsX) continue;
       if (snapshot.top >= bounds.y + bounds.h) continue;
 
-      safeY = Math.min(safeY, bounds.y - VIEWPORT.height);
+      safeY = minFloat(safeY, subFloat(bounds.y, VIEWPORT.height));
     }
 
-    return Phaser.Math.Clamp(safeY, minY, maxY);
+    return clampFloat(safeY, minY, maxY);
   }
 
   private computeTileDepths(): void {
