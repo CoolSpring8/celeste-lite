@@ -102,6 +102,24 @@ describe("The Summit Lantern", () => {
     }
   });
 
+  test("Departure Hall tolerates each jump and dash starting four ticks early or late", async () => {
+    const room = station.rooms[0];
+    const route = ROOM_ROUTES[room.id].split(" ");
+    for (const [i, token] of route.entries()) {
+      if (!/[JX]/.test(token)) continue;
+      for (let shift = -4; shift <= 4; shift++) {
+        if (!shift) continue;
+        // Move just the press edge. Release this button and perform all later
+        // inputs on their original frames, without correcting for drift.
+        const variant = route.slice();
+        variant[i - 1] = route[i - 1].replace(/\d+/, (n) => String(Number(n) + shift));
+        variant[i] = token.replace(/\d+/, (n) => String(Number(n) - shift));
+        const { scene } = await walk(room, variant.join(" "));
+        expect(scene.roomTransition?.to.id).toBe(station.rooms[1].id);
+      }
+    }
+  });
+
   for (const [i, room] of station.rooms.entries()) {
     test(room.id + " is clearable from a retry with standard controls", async () => {
       const { scene } = await walk(room, ROOM_ROUTES[room.id]);

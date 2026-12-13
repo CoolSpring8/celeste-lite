@@ -6,11 +6,10 @@ interface PixelGlyph {
   height: number;
   bangRowCount: number;
   hairRows: readonly (readonly PixelRun[])[];
-  bodyRows: readonly (readonly PixelRun[])[];
 }
 
-// Both modes share the original √11 artwork. The leading hair rows stay
-// fixed to the body while the rest of the hook follows the moving chain.
+// Static and dynamic hooks share these anchors in the original 8 px grid.
+// playerArt draws and poses the two digits separately at presentation size.
 export const SQRT11_GLYPHS: Record<Sqrt11Pose, PixelGlyph> = {
   idle: {
     width: 8,
@@ -29,19 +28,6 @@ export const SQRT11_GLYPHS: Record<Sqrt11Pose, PixelGlyph> = {
       [[1, 1]],
       [[1, 1]],
     ],
-    bodyRows: [
-      [],
-      [],
-      [],
-      [],
-      [[4, 1], [6, 1]],
-      [[4, 1], [6, 1]],
-      [[4, 1], [6, 1]],
-      [[4, 1], [6, 1]],
-      [[4, 1], [6, 1]],
-      [[4, 1], [6, 1]],
-      [[4, 1], [6, 1]],
-    ],
   },
   duck: {
     width: 8,
@@ -54,14 +40,6 @@ export const SQRT11_GLYPHS: Record<Sqrt11Pose, PixelGlyph> = {
       [[0, 3]],
       [[0, 3]],
       [[1, 1]],
-    ],
-    bodyRows: [
-      [],
-      [],
-      [],
-      [[4, 1], [6, 1]],
-      [[4, 1], [6, 1]],
-      [[4, 1], [6, 1]],
     ],
   },
 };

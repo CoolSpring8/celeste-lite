@@ -819,17 +819,6 @@ export class PlayerView {
     this.respawnSprite.container.setVisible(false);
   }
 
-  private spawnAfterimage(snapshot: PlayerSnapshot, color: number): void {
-    this.spawnAfterimageFrame(
-      snapshot.x,
-      snapshot.y,
-      this.resolveSqrt11Pose(snapshot),
-      snapshot.drawW,
-      snapshot.drawH,
-      color,
-    );
-  }
-
   private spawnAfterimageEffect(effect: PlayerEffect): void {
     if (
       effect.trailX === undefined ||

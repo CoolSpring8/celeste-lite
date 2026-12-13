@@ -8,7 +8,7 @@ export type Studio = ReturnType<typeof studio>;
 const { round, floor } = Math;
 
 export function studio(brush: Brush) {
-  const { c, r, dot, disc, shape, glow, alpha, line } = brush;
+  const { c, r, dot, disc, shape, glow, line } = brush;
   const lamps: Lamp[] = [];
   function tree(x: number, y: number, h: number, col: string) {
     r(x, y - h, 1, h, col);
