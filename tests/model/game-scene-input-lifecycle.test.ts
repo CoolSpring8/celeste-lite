@@ -121,7 +121,6 @@ describe("GameScene frame pacing", () => {
       Object.assign(scene, level);
       scene.syncCurrentRoomToPoint(level.spawnX, level.spawnY);
       scene.player = new Player(level.spawnX, level.spawnY, level.world);
-      scene.refills = [];
       scene.displacement.addBurst = () => {};
       scene.onKeyDown(keyDown("KeyK"));
 
@@ -351,7 +350,6 @@ describe("GameScene input edge lifecycle", () => {
     scene.player = player;
     scene.cameras.main = { scrollX: 0, scrollY: 120, setScroll() {} };
     scene.computeCameraTarget = () => ({ x: 0, y: 0 });
-    scene.syncRefillViews = () => {};
     delete scene.updateRoomTransition; // use the actual transition, not the input harness stub
     expect(scene.tryStartRoomTransition(player.getSnapshot())).toBeTrue();
     runFrames(scene, 39);
@@ -697,7 +695,6 @@ describe("GameScene respawn timing", () => {
     const level = parseLevel();
     Object.assign(scene, level);
     scene.player = new Player(level.spawnX, level.spawnY, level.world);
-    scene.refills = [];
     scene.gameOptions.screenShakeEffects = 0;
     scene.playerView.startDeath = () => {};
     scene.playerView.resetDeathRespawn = () => {};

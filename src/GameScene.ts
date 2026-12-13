@@ -3,12 +3,15 @@ import type { AirDashAssist } from "./assists";
 import { CameraShake, type ScreenShakeAmount } from "./camera/CameraShake";
 import { COLORS, PLAYER_CONFIG, SIMULATION_DT, VIEWPORT, WORLD } from "./constants";
 import { DisplacementSystem } from "./displacement/DisplacementSystem";
-import { EntityWorld, spikeTriangles } from "./entities/EntityWorld";
+import { buildChapter } from "./chapter/rooms";
+import { StationView } from "./view/station/StationView";
+import { crystalTint } from "./view/station/crystals";
+import { EntityWorld } from "./entities/EntityWorld";
 import { Grid } from "./entities/core/Grid";
 import { Hitbox } from "./entities/core/Hitbox";
-import { JumpThruTilesEntity, type RefillPickupEntity } from "./entities/runtime";
-import { CameraKillboxSpec, CameraLockMode, RefillType } from "./entities/types";
-import { TILE_JUMP_THROUGH, TILE_SOLID, tileAt } from "./grid";
+import { JumpThruTilesEntity } from "./entities/runtime";
+import { CameraKillboxSpec, CameraLockMode } from "./entities/types";
+import { TILE_SOLID, tileAt } from "./grid";
 import { InputHistory } from "./input/InputHistory";
 import {
   DEFAULT_KEY_BINDINGS,
@@ -74,10 +77,9 @@ import {
 } from "./view/introIris";
 import { LightingSource, LightingSystem } from "./lighting/LightingSystem";
 
-interface RefillView {
-  entity: RefillPickupEntity;
-  glow: Phaser.GameObjects.Ellipse;
-  body: Phaser.GameObjects.Rectangle;
+export interface GameStart {
+  practice?: boolean;
+  checkpoint?: string;
 }
 
 type CameraSubject = Pick<PlayerSnapshot, "x" | "y" | "left" | "right" | "top">;
@@ -129,12 +131,9 @@ const ROOM_TRANSITION_DURATION = toFloat(0.65);
 const ROOM_ENTRY_PADDING = 4;
 const ROOM_DOWN_ENTRY_PADDING = 12;
 const ROOM_TOP_CLIMB_MARGIN = 8;
-const TILE_TEXTURE_KEY = "level-tiles";
 const TILE_EDGE_HEIGHT = Math.max(1, Math.round(WORLD.tile * 0.125));
 const JUMP_THRU_EDGE_HEIGHT = TILE_EDGE_HEIGHT;
 const JUMP_THRU_BODY_HEIGHT = Math.max(1, Math.round(WORLD.tile * 0.1875));
-const REFILL_GLOW_SIZE = Math.max(7, Math.round(WORLD.tile * 0.875));
-const REFILL_BODY_SIZE = Math.max(4, Math.round(WORLD.tile * 0.5));
 const REFILL_CONSUME_FREEZE_TIME = toFloat(0.05);
 const FIXED_STEP_SECONDS = 1 / 60;
 const FRAME_JITTER_SECONDS = 0.0005;
@@ -200,7 +199,7 @@ export class GameScene extends Phaser.Scene {
   private roomTransition: RoomTransitionState | null = null;
   private spawnX!: number;
   private spawnY!: number;
-  private tileDepths!: Int32Array;
+  private station?: StationView;
 
   private debugKey!: Phaser.Input.Keyboard.Key;
   private readonly heldKeyCodes = new Set<string>();
@@ -237,9 +236,8 @@ export class GameScene extends Phaser.Scene {
   private spawnWipe!: Phaser.GameObjects.Graphics;
   private introIris!: Phaser.GameObjects.Graphics;
   private hudText!: Phaser.GameObjects.Text;
-  private refills: RefillView[] = [];
   private refillEmitter!: Phaser.GameObjects.Particles.ParticleEmitter;
-  private lighting!: LightingSystem;
+  private lighting?: LightingSystem;
   private displacement!: DisplacementSystem;
   private deathRespawnSequence: DeathRespawnSequenceState | null = null;
   private introIrisState: IntroIrisState | null = null;
@@ -254,7 +252,7 @@ export class GameScene extends Phaser.Scene {
     super("GameScene");
   }
 
-  create(): void {
+  create(start: GameStart = {}): void {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.shutdown, this);
 
     this.accumulator = 0;
@@ -268,22 +266,24 @@ export class GameScene extends Phaser.Scene {
     this.effectsPausedForPause = false;
     this.effectsPausedForFreeze = false;
 
-    const level = parseLevel();
+    const level = start.practice ? parseLevel() : buildChapter();
+    const checkpoint = level.rooms.find(room => room.id === start.checkpoint)?.checkpoint;
     this.world = level.world;
     this.rooms = level.rooms;
-    this.spawnX = level.spawnX;
-    this.spawnY = level.spawnY;
+    this.spawnX = checkpoint?.x ?? level.spawnX;
+    this.spawnY = checkpoint?.y ?? level.spawnY;
     this.currentRoom = findRoomAtPoint(this.rooms, this.spawnX, this.spawnY) ?? this.rooms[0];
 
-    this.computeTileDepths();
-    this.drawTiles();
+    this.station = new StationView(this, this.world, this.rooms);
     this.playerSolidOcclusionMaskGfx = this.createPlayerSolidOcclusionMaskGraphics();
     this.playerSolidOcclusionMask = this.playerSolidOcclusionMaskGfx.createGeometryMask();
     this.debugGfx = this.add.graphics().setDepth(9);
     this.debugGfx.setVisible(false);
     this.spawnWipe = this.add.graphics().setDepth(20).setScrollFactor(0);
     this.introIris = this.add.graphics().setDepth(30).setScrollFactor(0);
-    this.lighting = new LightingSystem(this, this.world);
+    this.lighting = this.game.renderer.type === Phaser.WEBGL
+      ? new LightingSystem(this, this.world)
+      : undefined;
     this.displacement = new DisplacementSystem(this);
 
     this.player = new Player(this.spawnX, this.spawnY, this.world, PLAYER_CONFIG);
@@ -305,7 +305,6 @@ export class GameScene extends Phaser.Scene {
       tint: COLORS.playerOneDash,
     });
     this.refillEmitter.setDepth(4);
-    this.createRefills(this.world.refills);
 
     // The logical target is room-clamped. Phaser bounds would clip a
     // negative shake offset at the edge of the world during preRender.
@@ -473,6 +472,7 @@ export class GameScene extends Phaser.Scene {
     // Project once after the last fixed step. Every screen-space effect
     // must see the same scroll that Phaser will use for the world.
     this.projectCamera();
+    this.station?.render(this.simulationTime, this.currentRoom);
     const snapshot = this.player.getSnapshot();
     this.playerView.render(snapshot);
     this.renderLighting(snapshot);
@@ -661,12 +661,8 @@ export class GameScene extends Phaser.Scene {
     this.refillEmitter?.destroy();
     this.lighting?.destroy();
     this.displacement?.destroy();
-    this.textures.remove(TILE_TEXTURE_KEY);
-    for (const refill of this.refills) {
-      refill.glow.destroy();
-      refill.body.destroy();
-    }
-    this.refills = [];
+    this.station?.destroy();
+    this.station = undefined;
   }
 
   private gatherStepInput(): InputState {
@@ -979,7 +975,6 @@ export class GameScene extends Phaser.Scene {
     introDuration?: number,
   ): void {
     this.world.resetTransientState();
-    this.syncRefillViews();
     this.controls.clearTransientState();
     this.resetGameplayInputSampling();
     this.playerView.resetDeathRespawn();
@@ -1344,7 +1339,6 @@ export class GameScene extends Phaser.Scene {
       return;
     }
 
-    this.syncRefillViews();
 
     const { x, y } = this.player;
     this.player.transitionTo(transition.playerTo, dt);
@@ -1500,114 +1494,6 @@ export class GameScene extends Phaser.Scene {
     }
 
     return clampFloat(safeY, minY, maxY);
-  }
-
-  private computeTileDepths(): void {
-    const cols = this.world.cols;
-    const rows = this.world.rows;
-
-    this.tileDepths = new Int32Array(cols * rows);
-    this.tileDepths.fill(9999);
-    const queue: number[] = [];
-
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        const t = tileAt(this.world, c, r);
-        if (t === 0 || t === TILE_JUMP_THROUGH) {
-          const idx = r * cols + c;
-          this.tileDepths[idx] = 0;
-          queue.push(idx);
-        }
-      }
-    }
-
-    let head = 0;
-    const dirs = [-1, 0, 1, 0, 0, -1, 0, 1];
-    while (head < queue.length) {
-      const idx = queue[head++];
-      const r = Math.floor(idx / cols);
-      const c = idx % cols;
-      const d = this.tileDepths[idx];
-
-      for (let i = 0; i < 4; i++) {
-        const nr = r + dirs[i * 2 + 1];
-        const nc = c + dirs[i * 2];
-        if (nr >= 0 && nr < rows && nc >= 0 && nc < cols) {
-          const nIdx = nr * cols + nc;
-          if (this.tileDepths[nIdx] > d + 1) {
-            this.tileDepths[nIdx] = d + 1;
-            queue.push(nIdx);
-          }
-        }
-      }
-    }
-  }
-
-  private drawTiles(): void {
-    const g = this.make.graphics({ x: 0, y: 0 }, false);
-    const cols = this.world.cols;
-    const rows = this.world.rows;
-
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        const x = c * WORLD.tile;
-        const y = r * WORLD.tile;
-        const tile = tileAt(this.world, c, r);
-        if (tile === 0) continue;
-
-        if (tile === TILE_JUMP_THROUGH) {
-          g.fillStyle(COLORS.earth1, 1);
-          g.fillRect(x, y + JUMP_THRU_EDGE_HEIGHT, WORLD.tile, JUMP_THRU_BODY_HEIGHT);
-          g.fillStyle(COLORS.earthHighlight, 1);
-          g.fillRect(x, y, WORLD.tile, JUMP_THRU_EDGE_HEIGHT);
-        } else {
-          const depth = this.tileDepths[r * cols + c];
-
-          if (depth === 1) {
-            g.fillStyle(COLORS.earth0, 1);
-            g.fillRect(x, y, WORLD.tile, WORLD.tile);
-
-            g.fillStyle(COLORS.earth1, 1);
-            g.fillRect(x, y + 3, WORLD.tile, 2);
-            g.fillRect(x + 3, y, 2, WORLD.tile);
-
-            g.fillStyle(COLORS.earthHighlight, 1);
-            if (r > 0 && this.tileDepths[(r - 1) * cols + c] === 0) {
-              g.fillRect(x, y, WORLD.tile, 1);
-            }
-            if (r < rows - 1 && this.tileDepths[(r + 1) * cols + c] === 0) {
-              g.fillRect(x, y + WORLD.tile - 1, WORLD.tile, 1);
-            }
-            if (c > 0 && this.tileDepths[r * cols + c - 1] === 0) {
-              g.fillRect(x, y, 1, WORLD.tile);
-            }
-            if (c < cols - 1 && this.tileDepths[r * cols + c + 1] === 0) {
-              g.fillRect(x + WORLD.tile - 1, y, 1, WORLD.tile);
-            }
-          } else {
-            g.fillStyle(COLORS.earth1, 1);
-            g.fillRect(x, y, WORLD.tile, WORLD.tile);
-          }
-        }
-      }
-    }
-
-    // Bake the opaque rectangles once. Leave the translucent spike outlines
-    // on the live graphics renderer so their rasterization stays unchanged.
-    g.generateTexture(TILE_TEXTURE_KEY, cols * WORLD.tile, rows * WORLD.tile);
-    this.add.image(0, 0, TILE_TEXTURE_KEY).setOrigin(0, 0);
-    g.clear();
-    this.add.existing(g);
-    for (const spike of this.world.spikes) {
-      const triangles = spikeTriangles(spike);
-      for (const tri of triangles) {
-        const [a, b, c] = tri;
-        g.fillStyle(0xd86b6b, 1);
-        g.fillTriangle(a.x, a.y, b.x, b.y, c.x, c.y);
-        g.lineStyle(1, 0xffffff, 0.28);
-        g.strokeTriangle(a.x, a.y, b.x, b.y, c.x, c.y);
-      }
-    }
   }
 
   private createPlayerSolidOcclusionMaskGraphics(): Phaser.GameObjects.Graphics {
@@ -1777,55 +1663,17 @@ export class GameScene extends Phaser.Scene {
     this.spawnWipe.lineTo(minX, baseY);
   }
 
-  private createRefills(spawns: ReadonlyArray<RefillPickupEntity>): void {
-    for (const spawn of spawns) {
-      const color = this.refillColor(spawn.type);
-      const glow = this.add
-        .ellipse(spawn.x, spawn.visualY, REFILL_GLOW_SIZE, REFILL_GLOW_SIZE, color, 0.16)
-        .setDepth(2);
-      const body = this.add
-        .rectangle(spawn.x, spawn.visualY, REFILL_BODY_SIZE, REFILL_BODY_SIZE, color, 0.95)
-        .setAngle(45)
-        .setStrokeStyle(1, 0xffffff, 0.9)
-        .setDepth(4);
-
-      this.refills.push({
-        entity: spawn,
-        glow,
-        body,
-      });
-    }
-
-    this.syncRefillViews();
-  }
-
   private updateRefills(): number {
-    if (this.refills.length === 0) return 0;
+    if (this.world.refills.length === 0) return 0;
 
     const player = this.player.getPlayerColliderBounds();
     const consumed = this.world.consumeTouchingRefills(player, (target) => this.player.tryRefill(target));
     for (const refill of consumed) {
-      this.refillEmitter.setParticleTint(this.refillColor(refill.type));
+      this.refillEmitter.setParticleTint(crystalTint(refill.type));
       this.refillEmitter.emitParticleAt(refill.x, refill.visualY, 7);
     }
 
-    this.syncRefillViews();
     return consumed.length > 0 ? REFILL_CONSUME_FREEZE_TIME : 0;
-  }
-
-  private syncRefillViews(): void {
-    for (const refill of this.refills) {
-      refill.glow.setVisible(refill.entity.active);
-      refill.body.setVisible(refill.entity.active);
-      refill.glow.setPosition(refill.entity.x, refill.entity.visualY);
-      refill.body.setPosition(refill.entity.x, refill.entity.visualY);
-    }
-  }
-
-  private refillColor(type: RefillType): number {
-    if (type === "max") return 0x8af6ff;
-    if (type <= 1) return COLORS.playerOneDash;
-    return COLORS.playerTwoDash;
   }
 
   private ensurePixelTexture(): void {
@@ -1852,7 +1700,8 @@ export class GameScene extends Phaser.Scene {
       },
     ];
 
-    this.lighting.render(this.cameras.main, lights);
+    if (this.station) lights.push(...this.station.lights);
+    this.lighting?.render(this.cameras.main, lights);
   }
 
   private renderDebugOverlay(snapshot: ReturnType<Player["getSnapshot"]>): void {

@@ -14,8 +14,6 @@ async function walk(room: LevelRoom, instructions: string, start = room.checkpoi
     currentRoom: room,
     player: new Player(start.x, start.y, station.world),
     spawnX: start.x, spawnY: start.y,
-    refills: station.world.refills,
-    syncRefillViews() {},
     refillEmitter: { pause() {}, resume() {}, setParticleTint() {}, emitParticleAt() {} },
     beginSpikeDeathRespawn() { throw Error("Hit a spike in " + room.id); },
     beginBottomFalloutRespawn() { throw Error("Fell in " + room.id); },

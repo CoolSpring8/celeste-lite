@@ -127,7 +127,6 @@ export async function createCameraScene(x: number, y: number) {
   Object.assign(scene, level);
   scene.syncCurrentRoomToPoint(x, y);
   scene.player = new Player(x, y, level.world);
-  scene.refills = [];
   delete scene.updateCamera;
   delete scene.projectCamera;
   delete scene.updateRoomTransition;
