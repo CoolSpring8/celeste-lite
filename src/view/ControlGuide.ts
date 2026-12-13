@@ -1,5 +1,6 @@
 import type Phaser from "phaser";
 import { keyDisplayName, type KeyBindings } from "../input/keybindings";
+import type { TouchOptions } from "../input/touchOptions";
 import { approach } from "../player/math";
 import type { PlayerSnapshot } from "../player/types";
 import { PixelLayer } from "./PixelLayer";
@@ -75,11 +76,9 @@ export class ControlGuide {
     this.paint(bindings);
   }
 
-  paint(bindings: KeyBindings) {
-    const keys = guideKeys(bindings);
+  private sign(left: number) {
     const p = this.layer.brush;
     const { r, dot } = p;
-    const left = Math.max(2, keys[0].x - 10);
     const width = 320 - 2 * left;
     p.c.clearRect(0, 0, 320, 180);
     for (const x of [left + 9, left + width - 10]) {
@@ -90,6 +89,19 @@ export class ControlGuide {
     r(left + 1, 10, width - 2, 1, "#a66b53");
     r(left + 1, 31, width - 2, 1, "#664051");
     for (const x of [left + 2, left + width - 3]) dot(x, 20, gold);
+    return p;
+  }
+
+  paintTouch(grab: TouchOptions["grab"]) {
+    const hint = "Stick to move + aim  ·  " + (grab === "Hold" ? "Hold" : "Tap") + " Grab to climb";
+    const p = this.sign(Math.floor((320 - measure(hint)) / 2) - 10);
+    lettering(p, hint, 160, 17, mist, { shadow: ink });
+    this.layer.refresh();
+  }
+
+  paint(bindings: KeyBindings) {
+    const keys = guideKeys(bindings);
+    const p = this.sign(Math.max(2, keys[0].x - 10));
     for (const { x, key, label } of keys) {
       const w = keycap(p, x, 14, key);
       lettering(p, label, x + w + 3, 17, mist, { align: "left", shadow: ink });

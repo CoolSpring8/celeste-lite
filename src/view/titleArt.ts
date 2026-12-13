@@ -2,7 +2,7 @@ import type { TrailMenu } from "../chapter/progress";
 import { buildChapter, STATION_ROOMS, SUMMIT } from "../chapter/rooms";
 import { COLORS } from "../constants";
 import { StationPainter } from "./station/StationView";
-import { focus, gold, ink, lettering, measure, paper, star } from "./lettering";
+import { focus, gold, ink, keycap, lettering, measure, paper, star } from "./lettering";
 import { playerInk } from "./playerArt";
 import { beacon, paintFlag } from "./station/lookout";
 import { brush, canvas, hash, type Brush } from "./station/pixels";
@@ -10,6 +10,25 @@ import { studio } from "./station/studio";
 import { paintForest, paintSky } from "./station/valley";
 
 const center = 90;
+const firstTouchRow = 99;
+const touchRowHeight = 24;
+
+export function titleTap(menu: TrailMenu, x: number, y: number) {
+  if (!menu.pickingRoom) {
+    const index = Math.floor((y - firstTouchRow) / touchRowHeight);
+    if (Math.abs(x - center) > 72 || index < 0 || index >= menu.choices.length) return false;
+    menu.selection = index;
+    return true;
+  }
+  if (y >= 136 && x >= 181) {
+    if (x < 249) return true;
+    menu.cancel();
+  } else if (y >= 45 && y < 136 && x < 184) {
+    if (x >= 40 && x < 140) return true;
+    menu.selectRoom(x < center ? -1 : 1);
+  }
+  return false;
+}
 
 function wordmark(p: Brush) {
   const { r, dot } = p;
@@ -77,7 +96,7 @@ class RoomPreviews {
   }
 }
 
-function picker(p: Brush, menu: TrailMenu, previews: RoomPreviews) {
+function picker(p: Brush, menu: TrailMenu, previews: RoomPreviews, touch: boolean) {
   const { c, r, line } = p;
   const room = STATION_ROOMS[menu.room];
   const count = STATION_ROOMS.length;
@@ -104,6 +123,10 @@ function picker(p: Brush, menu: TrailMenu, previews: RoomPreviews) {
     const x = start + 8 * i;
     if (i === menu.room) star(p, x, 161, paper, 3);
     else r(x - 1, 160, 3, 3, i <= menu.progress.furthest ? "#e8a268" : "#604760");
+  }
+  if (touch) {
+    keycap(p, 202, 150, "Play");
+    keycap(p, 265, 150, "Back");
   }
 }
 
@@ -183,6 +206,7 @@ export function paintTitleFrame(
   base: ReturnType<typeof paintTitle>,
   menu: TrailMenu,
   time: number,
+  touch = false,
 ) {
   const { alpha, dot, glow } = p;
   p.c.drawImage(menu.pickingRoom ? base.backdrop : base.main, 0, 0);
@@ -194,13 +218,17 @@ export function paintTitleFrame(
     alpha(0.23 + 0.19 * Math.sin(time + i), () => dot(x, y, "#fff1d5"));
   }
   if (menu.pickingRoom) {
-    picker(p, menu, base.previews);
+    picker(p, menu, base.previews, touch);
     return;
   }
   for (const [i, { label }] of menu.choices.entries()) {
     const selected = i === menu.selection;
-    const y = 109 + i * 19;
+    const y = touch ? firstTouchRow + 9 + i * touchRowHeight : 109 + i * 19;
     const style = { bold: true, spacing: 2, shadow: ink };
+    if (touch) {
+      alpha(0.65, () => p.r(center - 61, y - 6, 122, 19, selected ? "#643646" : ink));
+      p.r(center - 60, y + 12, 120, 1, selected ? gold : "#654052");
+    }
     lettering(p, label, center, y, selected ? paper : "#c2bbd5", style);
     if (selected) focus(p, center, y + 3, measure(label, style));
   }

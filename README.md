@@ -1,6 +1,6 @@
 # celeste-lite
 
-`celeste-lite` is an unofficial, keyboard-first browser game built with TypeScript and Phaser. It pairs a study of Celeste-inspired movement and input timing with an original chapter, **The Summit Lantern**.
+`celeste-lite` is an unofficial browser game with keyboard and touchscreen controls, built with TypeScript and Phaser. It pairs a study of Celeste-inspired movement and input timing with an original chapter, **The Summit Lantern**.
 
 Guide √11 from Departure Hall through 19 rooms of machinery, observatories, broken bridges and snowy passes. Follow the brass arrows and light the lantern above the valley. **Practice** opens the four original movement rooms.
 
@@ -12,8 +12,8 @@ This project is not affiliated with, endorsed by, or associated with Maddy Makes
 
 ## Playing The Summit Lantern
 
-- Choose **Start Climb** to begin in Departure Hall. The controls dim while you move and brighten when you stop. They appear whenever you visit the opening room of the climb or of Practice.
-- **Select Room** opens on your furthest checkpoint. Browse unlocked rooms with the arrows, press `C` or `Enter` to play, or press `X` or `Esc` to go back. Starting over or visiting Practice keeps your highest checkpoint.
+- Choose **Start Climb** to begin in Departure Hall. The control guide dims while you move and brightens when you stop. It appears whenever you visit the opening room of the climb or of Practice.
+- **Select Room** opens on your furthest checkpoint. Browse unlocked rooms with the arrows. Tap the preview or press `C` or `Enter` to play. Tap **Back** or press `X` or `Esc` to go back. Starting over or visiting Practice keeps your highest checkpoint.
 - Progress and options are saved in this browser on this site. If storage is blocked, you can still play and revisit rooms during the session.
 - Warm or snowy edges mark solid ground. Mint decks let you jump through from below. Clear the top of a shaft and the automatic jump carries you onto the next deck.
 - A green crystal restores one dash and a pink crystal grants two. You can brush through grass, lamps, chandeliers and their cords without losing speed.
@@ -34,7 +34,7 @@ Non-goals:
 
 - No official Celeste assets, maps, story content, screenshots, audio, or commercial game files.
 - No claim of complete Celeste engine parity or full entity coverage.
-- No controller or mobile-ready runtime yet. The current playable path is keyboard-first.
+- No gamepad support yet.
 - No claim of exact parity where the local reference surface does not support it.
 
 ## Technical Notes
@@ -45,7 +45,7 @@ The code is split around a few main responsibilities:
 
 - `src/player/Player.ts`: movement state machine, timers, collision-facing player behavior, assists, and emitted gameplay effects.
 - `src/entities/`: Monocle-inspired entities, colliders, grids, tracker, hazards, refills, jump-throughs, and camera-related runtime objects.
-- `src/input/`: action-oriented virtual input model, keyboard binding normalization, button buffers, and newer-input resolution.
+- `src/input/` handles virtual actions, keyboard bindings, touch input, button buffers and opposing directions.
 - `src/GameScene.ts`: Phaser scene orchestration, fixed-step updates, room flow, pause menus, death/respawn sequences, camera behavior, lighting, and debug overlays.
 - `src/chapter/` defines the route, room geometry, checkpoints and progress.
 - `src/view/` draws the runner, movement cues, menus and transitions. `src/view/station/` paints the layered landscape, structures, terrain, weather and refills.
@@ -53,7 +53,22 @@ The code is split around a few main responsibilities:
 
 ## Controls
 
-Default keyboard controls:
+### Touchscreen
+
+Turn your phone sideways for a larger view. Tap **Start Climb**, **Select Room** or **Practice**. On a hybrid device, tapping the game enables the touch controls. Starting from the keyboard keeps the keyboard layout.
+
+![Dashing across Broken Viaduct with the stick held up and right and Dash pressed](docs/assets/touch-controls.png)
+
+- Move and aim with the left stick. Drag between eight directions, or return to the center to stop.
+- Hold **Jump** for a higher jump. Aim and press **Dash**, then slide to **Jump** to switch buttons with one thumb. Separate fingers can hold multiple buttons at once.
+- Hold **Grab** to cling to a wall. Move the stick up or down to climb.
+- Tap the pause icon to resume, retry, change options or return to the title. Tap an option to cycle through its values, or tap the arrows. Tap **Done** to save and go back.
+
+**Pause → Options → Touch Controls** lets you switch **Grab** to a toggle, show a **C.Dash** button for crouch dashes, swap sides and adjust the controls' height, size and opacity. In toggle mode, tap **Grab** again to let go. Pausing the game, rotating the screen or leaving the tab also releases the controls. Touch preferences are saved separately from keyboard bindings.
+
+The game samples touch and keyboard controls on the same 60 Hz ticks. They share dash and jump buffers, hitstop and pause recovery. A gameplay tap entirely between two samples is ignored on either input.
+
+### Keyboard
 
 - Arrow keys: move and aim
 - `C`: jump / confirm / start

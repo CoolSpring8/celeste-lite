@@ -8,7 +8,7 @@ export const COMPLETION_DELAY = 2.8;
 export class CompletionView {
   private layer: PixelLayer;
 
-  constructor(scene: Phaser.Scene) {
+  constructor(scene: Phaser.Scene, touch = false) {
     this.layer = new PixelLayer(scene, "summit-complete", 19);
     const p = this.layer.brush;
     // Keep the horizon, the character and the lamp entirely unobscured.
@@ -18,10 +18,15 @@ export class CompletionView {
     lettering(p, "Climb complete", 160, 147, paper, { bold: true, spacing: 2, shadow: ink });
     star(p, 92, 150, gold, 3);
     star(p, 228, 150, gold, 3);
-    keycap(p, 78, 161, "C");
-    lettering(p, "Start climb", 96, 164, gold, { align: "left" });
-    keycap(p, 184, 161, "Esc");
-    lettering(p, "Title", 210, 164, paper, { align: "left" });
+    if (touch) {
+      keycap(p, 74, 161, "Start climb");
+      keycap(p, 194, 161, "Title");
+    } else {
+      keycap(p, 78, 161, "C");
+      lettering(p, "Start climb", 96, 164, gold, { align: "left" });
+      keycap(p, 184, 161, "Esc");
+      lettering(p, "Title", 210, 164, paper, { align: "left" });
+    }
     this.layer.refresh();
   }
 

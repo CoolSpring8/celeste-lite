@@ -28,6 +28,33 @@ import type { Brush } from "./station/pixels";
 
 const disabled = "#736782";
 const windowRows = 6;
+const touchActions = { top: 43, height: 26 };
+const touchOptions = { top: 36, height: 18 };
+
+function firstRow(screen: PauseMenuScreen) {
+  return Math.max(0, Math.min(screen.selectedIndex - 2, screen.items.length - windowRows));
+}
+
+export function pauseTap(screen: PauseMenuScreen, x: number, y: number) {
+  if (y >= 149) {
+    return screen.kind === "options" && Math.abs(x - 160) < 72 ? { kind: "back" } as const : null;
+  }
+  if (x < 24 || x > 296) return null;
+  const { top, height } = screen.kind === "action" ? touchActions : touchOptions;
+  const row = Math.floor((y - top) / height);
+  const index = firstRow(screen) + row;
+  if (row < 0 || row >= windowRows || index >= screen.items.length) return null;
+  if (screen.kind === "options") {
+    const option = screen.items[index];
+    if (isPauseChoiceOption(option)) {
+      // Either arrow steps one way. The caption or value cycles all choices.
+      const direction = x >= 188 && x < 221 ? -1 : x >= 253 ? 1 : 0;
+      return { kind: "choice", index, direction } as const;
+    }
+    if (isPauseKeyBindingItem(option)) return null;
+  }
+  return { kind: "confirm", index } as const;
+}
 
 function compactKeys(keys: string[]) {
   let text = formatKeyBinding(keys);
@@ -38,10 +65,10 @@ function compactKeys(keys: string[]) {
 
 // A selection moves the visible window in one step. No tween, scroll
 // interpolation, delay or presentation clock participates in pause input.
-export function pauseLayout(screen: PauseMenuScreen, capture: KeyBindingAction | null, location: string) {
+export function pauseLayout(screen: PauseMenuScreen, capture: KeyBindingAction | null, location: string, touch = false) {
   const { items, title, selectedIndex } = screen;
   const action = screen.kind === "action";
-  const first = Math.max(0, Math.min(selectedIndex - 2, items.length - windowRows));
+  const first = firstRow(screen);
   const rows = items.slice(first, first + windowRows).map((item, index) => {
     const i = first + index;
     const selected = i === selectedIndex;
@@ -99,7 +126,7 @@ export function pauseLayout(screen: PauseMenuScreen, capture: KeyBindingAction |
         ["Enter", "Open"],
         ["Esc", "Save"],
       ];
-  return { title, action, rows, first, total: items.length, location, hints };
+  return { title, action, rows, first, total: items.length, location, hints, touch };
 }
 
 type Layout = ReturnType<typeof pauseLayout>;
@@ -117,17 +144,19 @@ function paint(p: Brush, layout: Layout) {
   const { c, r, alpha } = p;
   c.clearRect(0, 0, 320, 180);
   alpha(0.72, () => r(0, 0, 320, 180, "#110d21"));
-  const { title, rows, action, first, total, location, hints } = layout;
-  const titleY = action ? 18 : 11;
+  const { title, rows, action, first, total, location, hints, touch } = layout;
+  const titleY = action && !touch ? 18 : 11;
   const headerStyle = { scale: 2, bold: true, spacing: 3, shadow: "#603141" };
   lettering(p, title, 160, titleY, paper, headerStyle);
   const extent = Math.floor(measure(title, headerStyle) / 2) + 12;
   for (const side of [-1, 1]) star(p, 160 + extent * side, titleY + 6, gold, 3);
-  if (action) lettering(p, location, 160, 41, gold, { shadow: ink });
-  r(42, action ? 55 : 33, 236, 1, "#654052");
+  if (action) lettering(p, location, 160, touch ? 160 : 41, gold, { shadow: ink });
+  r(42, action && !touch ? 55 : 33, 236, 1, "#654052");
   r(42, 149, 236, 1, "#654052");
   rows.forEach((row, i) => {
-    const y = action ? 66 + i * 20 : 42 + i * 18;
+    const y = action
+      ? touch ? touchActions.top + 10 + i * touchActions.height : 66 + i * 20
+      : touchOptions.top + 6 + i * touchOptions.height;
     const { label, color, selected, centered } = row;
     const style = { bold: centered, spacing: centered ? 2 : 1, shadow: ink };
     if (selected) {
@@ -150,7 +179,9 @@ function paint(p: Brush, layout: Layout) {
     r(293, 38, 1, 106, "#513750");
     r(292, 38 + Math.round((first * 106) / total), 3, Math.round((rows.length * 106) / total), muted);
   }
-  if (hints.length) paintHints(p, hints, 157);
+  if (touch) {
+    if (!action) keycap(p, 160 - Math.floor(keycapWidth("Done") / 2), 157, "Done");
+  } else if (hints.length) paintHints(p, hints, 157);
   else lettering(p, "Press a key to add or remove it", 160, 160, gold);
 }
 
@@ -161,8 +192,8 @@ export class PauseOverlay {
     this.layer = new PixelLayer(scene, "pause-overlay", 40);
     this.hide();
   }
-  render(screen: PauseMenuScreen, capture: KeyBindingAction | null = null, location = "") {
-    const state = pauseLayout(screen, capture, location);
+  render(screen: PauseMenuScreen, capture: KeyBindingAction | null = null, location = "", touch = false) {
+    const state = pauseLayout(screen, capture, location, touch);
     this.layer.image.setVisible(true);
     const frame = JSON.stringify(state);
     if (frame === this.frame) return;
