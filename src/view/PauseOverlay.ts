@@ -1,4 +1,5 @@
-import Phaser from "phaser";
+import type Phaser from "phaser";
+import { formatKeyBinding, type KeyBindingAction } from "../input/keybindings";
 import {
   canMovePauseOption,
   currentPauseOptionLabel,
@@ -9,230 +10,158 @@ import {
   isPauseSubmenuItem,
   type PauseMenuScreen,
 } from "../pause/menu";
-import { VIEWPORT } from "../constants";
-import { formatKeyBinding, type KeyBindingAction } from "../input/keybindings";
+import { focus, gold, ink, keycap, lettering, measure, mist, muted, paper, star } from "./lettering";
+import { PixelLayer } from "./PixelLayer";
+import type { Brush } from "./station/pixels";
 
-interface PauseRowView {
-  label?: Phaser.GameObjects.Text;
-  leftArrow?: Phaser.GameObjects.Text;
-  value?: Phaser.GameObjects.Text;
-  rightArrow?: Phaser.GameObjects.Text;
+const disabled = "#736782";
+const windowRows = 6;
+
+function compactKeys(keys: string[]) {
+  let text = formatKeyBinding(keys);
+  for (let n = 2; n >= 1 && measure(text) > 126; n--) text = formatKeyBinding(keys, n);
+  if (measure(text) > 126) return text.slice(0, 18) + "...";
+  return text;
 }
 
-const OVERLAY_DEPTH = 40;
-const LAYOUT_WIDTH = 236;
-const ACTION_ROW_HEIGHT = 16;
-const OPTIONS_ROW_HEIGHT = 18;
-const ROW_GAP = 4;
-const TITLE_TO_ROWS_GAP = 14;
-const ROWS_TO_HINT_GAP = 16;
-const SCROLL_MARGIN = 12;
-const COLOR_TITLE = "#f7f7ff";
-const COLOR_SELECTED = "#ffffff";
-const COLOR_TEXT = "#aeb3d8";
-const COLOR_MUTED = "#7c83b7";
-const COLOR_DISABLED = "#4d526f";
+// A selection moves the visible window in one step. No tween, scroll
+// interpolation, delay or presentation clock participates in pause input.
+export function pauseLayout(screen: PauseMenuScreen, capture: KeyBindingAction | null, location: string) {
+  const { items, title, selectedIndex } = screen;
+  const action = screen.kind === "action";
+  const first = Math.max(0, Math.min(selectedIndex - 2, items.length - windowRows));
+  const rows = items.slice(first, first + windowRows).map((item, index) => {
+    const i = first + index;
+    const selected = i === selectedIndex;
+    const option = screen.kind === "options" ? screen.items[i] : null;
+    const centered = !option || isPauseCommandItem(option);
+    const dim = "disabled" in item && isPauseMenuItemDisabled(item);
+    const color = dim ? disabled : selected ? paper : mist;
+    const waiting = option && isPauseKeyBindingItem(option) && option.action === capture;
+    const choice = option && isPauseChoiceOption(option) ? option : null;
+    let value = "";
+    if (choice) value = currentPauseOptionLabel(choice);
+    else if (option && isPauseKeyBindingItem(option))
+      value = waiting ? "Press key" : compactKeys(option.keys);
+    else if (option && isPauseSubmenuItem(option)) value = ">";
+    return {
+      label: item.label,
+      color,
+      value,
+      selected,
+      centered,
+      left: choice ? canMovePauseOption(choice, -1) : null,
+      right: choice ? canMovePauseOption(choice, 1) : null,
+    };
+  });
+  const selected = screen.items[selectedIndex];
+  const binding =
+    screen.kind === "options" && selected && isPauseKeyBindingItem(screen.items[selectedIndex])
+      ? screen.items[selectedIndex]
+      : null;
+  const hints = action
+    ? [
+        ["Enter", "Select"],
+        ["Esc", "Resume"],
+      ]
+    : capture
+    ? []
+    : binding && "action" in binding && binding.action === "pause"
+    ? [
+        ["Enter", "Edit"],
+        ["Esc", "Back"],
+      ]
+    : binding
+    ? [
+        ["Enter", "Edit"],
+        ["Bksp", "Clear"],
+        ["Esc", "Back"],
+      ]
+    : selected && "kind" in selected && selected.kind === "command"
+    ? [
+        ["Enter", "Reset"],
+        ["Esc", "Back"],
+      ]
+    : [
+        ["<>", "Change"],
+        ["Enter", "Open"],
+        ["Esc", "Save"],
+      ];
+  return { title, action, rows, first, total: items.length, location, hints };
+}
 
-function setTextColor(text: Phaser.GameObjects.Text, color: string): void {
-  // Phaser rebuilds and uploads the text texture on every setColor call.
-  if (text.style.color !== color) {
-    text.setColor(color);
+type Layout = ReturnType<typeof pauseLayout>;
+
+function paintHints(p: Brush, hints: string[][], y: number) {
+  const sizes = hints.map(([key, label]) => Math.max(13, measure(key) + 6) + 5 + measure(label));
+  let x = Math.round((320 - sizes.reduce((a, b) => a + b) - 16 * (hints.length - 1)) / 2);
+  hints.forEach(([key, label], index) => {
+    const w = keycap(p, x, y, key);
+    lettering(p, label, x + w + 5, y + 3, mist, { align: "left", shadow: ink });
+    x += sizes[index] + 16;
+  });
+}
+function paint(p: Brush, layout: Layout) {
+  const { c, r, alpha } = p;
+  c.clearRect(0, 0, 320, 180);
+  alpha(0.72, () => r(0, 0, 320, 180, "#110d21"));
+  const { title, rows, action, first, total, location, hints } = layout;
+  const titleY = action ? 18 : 11;
+  const headerStyle = { scale: 2, bold: true, spacing: 3, shadow: "#603141" };
+  lettering(p, title, 160, titleY, paper, headerStyle);
+  const extent = Math.floor(measure(title, headerStyle) / 2) + 12;
+  for (const side of [-1, 1]) star(p, 160 + extent * side, titleY + 6, gold, 3);
+  if (action) lettering(p, location, 160, 41, gold, { shadow: ink });
+  r(42, action ? 55 : 33, 236, 1, "#654052");
+  r(42, 149, 236, 1, "#654052");
+  rows.forEach((row, i) => {
+    const y = action ? 66 + i * 20 : 42 + i * 18;
+    const { label, color, selected, centered } = row;
+    const style = { bold: centered, spacing: centered ? 2 : 1, shadow: ink };
+    if (selected) {
+      if (centered) focus(p, 160, y + 3, measure(label, style));
+      else {
+        alpha(0.65, () => r(34, y - 4, 252, 15, "#643646"));
+        r(34, y - 4, 2, 15, gold);
+        star(p, 43, y + 3);
+      }
+    }
+    lettering(p, label, centered ? 160 : 51, y, color, { ...style, align: centered ? "center" : "left" });
+    if (row.left !== null) {
+      lettering(p, "<", 204, y, row.left ? gold : disabled);
+      lettering(p, ">", 269, y, row.right ? gold : disabled);
+      lettering(p, row.value, 237, y, selected ? gold : color, { shadow: ink });
+    } else if (row.value)
+      lettering(p, row.value, 269, y, selected ? gold : color, { align: "right", shadow: ink });
+  });
+  if (total > rows.length) {
+    r(293, 38, 1, 106, "#513750");
+    r(292, 38 + Math.round((first * 106) / total), 3, Math.round((rows.length * 106) / total), muted);
   }
+  if (hints.length) paintHints(p, hints, 157);
+  else lettering(p, "Press a key to add or remove it", 160, 160, gold);
 }
 
 export class PauseOverlay {
-  private readonly container: Phaser.GameObjects.Container;
-  private readonly backdrop: Phaser.GameObjects.Graphics;
-  private readonly title: Phaser.GameObjects.Text;
-  private readonly hint: Phaser.GameObjects.Text;
-  private readonly rows: PauseRowView[] = [];
-  private screenKey = "";
-  private scrollOffset = 0;
-
+  private layer: PixelLayer;
+  private frame = "";
   constructor(scene: Phaser.Scene) {
-    this.container = scene.add.container(0, 0).setDepth(OVERLAY_DEPTH).setScrollFactor(0);
-    this.backdrop = scene.add.graphics();
-    this.title = scene.add.text(0, 0, "", {
-      fontFamily: "monospace",
-      fontSize: "18px",
-      color: COLOR_TITLE,
-      align: "center",
-    });
-    this.hint = scene.add.text(0, 0, "", {
-      fontFamily: "monospace",
-      fontSize: "8px",
-      color: COLOR_MUTED,
-      align: "center",
-      wordWrap: { width: LAYOUT_WIDTH, useAdvancedWrap: true },
-    });
-
-    this.container.add([this.backdrop, this.title, this.hint]);
+    this.layer = new PixelLayer(scene, "pause-overlay", 40);
     this.hide();
   }
-
-  render(screen: PauseMenuScreen, captureAction: KeyBindingAction | null = null): void {
-    this.container.setVisible(true);
-
-    const rowHeight = screen.kind === "options" ? OPTIONS_ROW_HEIGHT : ACTION_ROW_HEIGHT;
-    const itemHeight = screen.items.length * rowHeight + Math.max(0, screen.items.length - 1) * ROW_GAP;
-    const titleSize = screen.title === "PAUSED" ? 22 : 16;
-    const blockHeight = titleSize + TITLE_TO_ROWS_GAP + itemHeight + ROWS_TO_HINT_GAP + 18;
-    const scrollable = blockHeight > VIEWPORT.height - SCROLL_MARGIN * 2;
-    const top = scrollable ? SCROLL_MARGIN : Math.round((VIEWPORT.height - blockHeight) * 0.5);
-    const centerX = Math.round(VIEWPORT.width * 0.5);
-    const layoutLeft = Math.round((VIEWPORT.width - LAYOUT_WIDTH) * 0.5);
-    const rowStartY = top + titleSize + TITLE_TO_ROWS_GAP;
-    const hintY = scrollable ? VIEWPORT.height - SCROLL_MARGIN : rowStartY + itemHeight + ROWS_TO_HINT_GAP;
-    const visibleRowsHeight = Math.max(rowHeight, hintY - ROWS_TO_HINT_GAP - rowStartY);
-    const scrollTarget = scrollable
-      ? this.scrollTarget(screen.selectedIndex, rowHeight, itemHeight, visibleRowsHeight)
-      : 0;
-    const key = `${screen.title}:${screen.kind}`;
-    if (key !== this.screenKey || !scrollable) {
-      this.screenKey = key;
-      this.scrollOffset = scrollTarget;
-    } else {
-      this.scrollOffset = Phaser.Math.Linear(this.scrollOffset, scrollTarget, 0.35);
-      if (Math.abs(this.scrollOffset - scrollTarget) < 0.25) {
-        this.scrollOffset = scrollTarget;
-      }
-    }
-
-    this.redrawBackdrop();
-    this.title
-      .setText(screen.title)
-      .setFontSize(titleSize)
-      .setOrigin(0.5, 0)
-      .setPosition(centerX, top);
-
-    const right = layoutLeft + LAYOUT_WIDTH;
-    const rowCount = Math.max(screen.items.length, this.rows.length);
-    for (let i = 0; i < rowCount; i++) {
-      const row = this.rows[i] ??= {};
-      const y = rowStartY + i * (rowHeight + ROW_GAP) - this.scrollOffset;
-      const rowVisible = !scrollable ||
-        (y >= rowStartY - rowHeight && y <= rowStartY + visibleRowsHeight);
-      const item = screen.items[i];
-      if (!item || !rowVisible) {
-        row.label?.setVisible(false);
-        row.leftArrow?.setVisible(false);
-        row.value?.setVisible(false);
-        row.rightArrow?.setVisible(false);
-        continue;
-      }
-
-      const option = screen.kind === "options" ? screen.items[i] : null;
-      const centered = !option || isPauseCommandItem(option);
-      const disabled = "disabled" in item && isPauseMenuItemDisabled(item);
-      const color = disabled ? COLOR_DISABLED : i === screen.selectedIndex ? COLOR_SELECTED : COLOR_TEXT;
-      this.showText(row, "label", item.label, color, centered ? 12 : 11)
-        .setPosition(centered ? centerX : layoutLeft, y)
-        .setOrigin(centered ? 0.5 : 0, 0);
-
-      if (option && isPauseChoiceOption(option)) {
-        this.showText(row, "leftArrow", "<", canMovePauseOption(option, -1) ? color : COLOR_DISABLED)
-          .setPosition(right - 62, y)
-          .setOrigin(1, 0);
-        this.showText(row, "value", currentPauseOptionLabel(option), color)
-          .setPosition(right - 38, y)
-          .setOrigin(0.5, 0);
-        this.showText(row, "rightArrow", ">", canMovePauseOption(option, 1) ? color : COLOR_DISABLED)
-          .setPosition(right - 14, y)
-          .setOrigin(0, 0);
-        continue;
-      }
-
-      row.leftArrow?.setVisible(false);
-      row.rightArrow?.setVisible(false);
-      if (option && isPauseSubmenuItem(option)) {
-        this.showText(row, "value", ">", color)
-          .setPosition(right - 14, y)
-          .setOrigin(0, 0);
-      } else if (option && isPauseKeyBindingItem(option)) {
-        const waiting = captureAction === option.action;
-        const value = waiting ? "PRESS KEY" : formatKeyBinding(option.keys);
-        this.showText(row, "value", value, waiting ? COLOR_SELECTED : color)
-          .setPosition(right - 48, y)
-          .setOrigin(0.5, 0);
-      } else {
-        row.value?.setVisible(false);
-      }
-    }
-
-    this.hint
-      .setText(this.hintText(screen))
-      .setPosition(centerX, hintY)
-      .setOrigin(0.5, 0.5);
+  render(screen: PauseMenuScreen, capture: KeyBindingAction | null = null, location = "") {
+    const state = pauseLayout(screen, capture, location);
+    this.layer.image.setVisible(true);
+    const frame = JSON.stringify(state);
+    if (frame === this.frame) return;
+    paint(this.layer.brush, state);
+    this.layer.refresh();
+    this.frame = frame;
   }
-
-  hide(): void {
-    this.container.setVisible(false);
+  hide() {
+    this.layer.image.setVisible(false);
   }
-
-  destroy(): void {
-    this.rows.length = 0;
-    this.container.destroy(true);
-  }
-
-  private redrawBackdrop(): void {
-    this.backdrop.clear();
-    this.backdrop.fillStyle(0x04050b, 0.68);
-    this.backdrop.fillRect(0, 0, VIEWPORT.width, VIEWPORT.height);
-  }
-
-  private showText(
-    row: PauseRowView,
-    part: keyof PauseRowView,
-    value: string,
-    color: string,
-    fontSize = 11,
-  ): Phaser.GameObjects.Text {
-    const text = row[part];
-    if (text) {
-      text.setVisible(true).setText(value).setFontSize(fontSize);
-      setTextColor(text, color);
-      return text;
-    }
-
-    // Each new Text uploads a texture. Create only visible parts, already styled.
-    const created = this.container.scene.add.text(0, 0, value, {
-      fontFamily: "monospace",
-      fontSize,
-      color,
-    });
-    row[part] = created;
-    this.container.add(created);
-    return created;
-  }
-
-  private hintText(screen: PauseMenuScreen): string {
-    if (screen.kind === "options") {
-      if (screen.title === "KEYBOARD CONFIG") {
-        const selected = screen.items[screen.selectedIndex];
-        if (selected && isPauseKeyBindingItem(selected) && selected.action === "pause") {
-          return "ENTER TO EDIT  |  KEEP AT LEAST ONE PAUSE KEY";
-        }
-        return "C/ENTER: ADD/REMOVE  |  LEFT/RIGHT/BKSP: CLEAR  |  X/ESC: BACK";
-      }
-
-      return "UP/DOWN: SELECT  |  LEFT/RIGHT: CHANGE  |  C/ENTER: OPEN  |  X/ESC: SAVE";
-    }
-
-    if (screen.title === "PAUSED") {
-      return "UP/DOWN: SELECT  |  C: CONFIRM  |  X/ESC: RESUME";
-    }
-
-    return "UP/DOWN: SELECT  |  C: CONFIRM  |  X/ESC: BACK";
-  }
-
-  private scrollTarget(
-    selectedIndex: number,
-    rowHeight: number,
-    itemHeight: number,
-    visibleRowsHeight: number,
-  ): number {
-    const rowTop = selectedIndex * (rowHeight + ROW_GAP);
-    const centered = rowTop - (visibleRowsHeight - rowHeight) * 0.5;
-    return Phaser.Math.Clamp(centered, 0, Math.max(0, itemHeight - visibleRowsHeight));
+  destroy() {
+    this.layer.destroy();
   }
 }

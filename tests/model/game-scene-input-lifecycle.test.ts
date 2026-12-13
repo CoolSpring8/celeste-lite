@@ -151,86 +151,80 @@ describe("GameScene frame pacing", () => {
 describe("GameScene pause overlay", () => {
   async function createOverlayHarness() {
     const scene = await createSceneHarness();
-    const { PauseOverlay } = await import("../../src/view/PauseOverlay.ts");
-    const recolored: string[] = [];
-    const created: string[] = [];
-    scene.add = {
-      container: () => ({
-        scene,
-        add() {},
-        setDepth() { return this; },
-        setScrollFactor() { return this; },
-        setVisible() { return this; },
-      }),
-      graphics: () => ({ clear() {}, fillStyle() {}, fillRect() {} }),
-      text(_x: number, _y: number, text: string, style: { color: string }) {
-        created.push(text);
-        return {
-          style,
-          setText(value: string) { text = value; return this; },
-          setColor(color: string) { recolored.push(text); style.color = color; return this; },
-          setVisible() { return this; },
-          setOrigin() { return this; },
-          setPosition() { return this; },
-          setFontSize() { return this; },
-        };
+    const { PauseOverlay, pauseLayout } = await import("../../src/view/PauseOverlay.ts");
+    const metrics = { textures: 0, uploads: 0, visible: false };
+    const context = {
+      clearRect() {}, fillRect() {}, save() {}, restore() {}, globalAlpha: 1,
+    };
+    scene.textures = {
+      createCanvas() {
+        metrics.textures++;
+        return { getContext: () => context, refresh() { metrics.uploads++; } };
       },
     };
-    const overlay = new PauseOverlay(scene);
-    created.length = 0;
-    return { scene, overlay, created, recolored };
+    scene.add = {
+      image: () => ({
+        setDepth() { return this; },
+        setOrigin() { return this; },
+        setScrollFactor() { return this; },
+        setVisible(value: boolean) { metrics.visible = value; return this; },
+      }),
+    };
+    return { scene, overlay: new PauseOverlay(scene), metrics, pauseLayout };
   }
 
-  test("creates only visible row text and reuses it after scrolling", async () => {
-    const { scene, overlay, created } = await createOverlayHarness();
+  test("shows only visible rows and reuses the same texture without easing on scroll or reopen", async () => {
+    const { scene, overlay, metrics, pauseLayout } = await createOverlayHarness();
     const root = scene.createPauseRootMenu();
+    expect(metrics.visible).toBeFalse();
     overlay.render(root);
-    expect(created).toEqual(["Resume", "Retry", "Options"]);
-
+    expect(metrics.visible).toBeTrue();
+    expect(pauseLayout(root, null, "").rows.map(r => r.label)).toEqual([
+      "Resume", "Retry", "Options", "Return to Title",
+    ]);
     const keyboard = scene.createKeyboardConfigMenu();
     const last = keyboard.items.length - 1;
     overlay.render(keyboard);
-    expect(created).not.toContain(keyboard.items[last].label);
+    expect(pauseLayout(keyboard, null, "").rows.map(r => r.label)).not.toContain(keyboard.items[last].label);
     keyboard.selectedIndex = last;
-    for (let i = 0; i < 20; i++) overlay.render(keyboard);
-    expect(created).toContain(keyboard.items[last].label);
-
-    created.length = 0;
-    overlay.render(root);
     overlay.render(keyboard);
-    expect(created).toEqual([]);
+    const visible = pauseLayout(keyboard, null, "").rows;
+    expect(visible[visible.length - 1]).toMatchObject({ label: keyboard.items[last].label, selected: true });
+    overlay.hide();
+    expect(metrics.visible).toBeFalse();
+    overlay.render(keyboard);
+    expect(metrics).toEqual({ textures: 1, uploads: 3, visible: true });
   });
 
-  test("only recolors text when selection or available directions change", async () => {
-    const { scene, overlay, recolored } = await createOverlayHarness();
+  test("only repaints on a change to selection, choice, label or key capture", async () => {
+    const { scene, overlay, metrics, pauseLayout } = await createOverlayHarness();
     const root = scene.createPauseRootMenu();
     const options = scene.createOptionsMenu();
     const keyboard = scene.createKeyboardConfigMenu();
     for (const menu of [root, options, keyboard]) {
       overlay.render(menu);
-      recolored.length = 0;
-      overlay.render(menu);
-      expect(recolored).toEqual([]);
+      const count = metrics.uploads;
+      for (let i = 0; i < 20; i++) overlay.render(menu);
+      expect(metrics.uploads).toBe(count);
     }
-
+    overlay.render(keyboard, "left");
+    expect(metrics.uploads).toBe(4);
+    expect(pauseLayout(keyboard, "left", "").rows[0].value).toBe("Press key");
     overlay.render(root);
-    recolored.length = 0;
     root.selectedIndex = 2;
     overlay.render(root);
-    expect(recolored).toEqual(["Resume", "Options"]);
-
-    overlay.render(options);
-    recolored.length = 0;
+    expect(metrics.uploads).toBe(6);
+    expect(pauseLayout(root, null, "").rows.map(r => r.selected)).toEqual([false, false, true, false]);
     const controller = new PauseMenuController();
     controller.open(options);
     controller.moveHorizontal(-1);
     overlay.render(options);
-    expect(recolored).toEqual(["<"]); // 50% to Off leaves the right arrow available.
-    recolored.length = 0;
+    expect(pauseLayout(options, null, "").rows[0]).toMatchObject({ left: false, right: true });
     controller.moveHorizontal(1);
     controller.moveHorizontal(1);
     overlay.render(options);
-    expect(recolored).toEqual(["<", ">"]);
+    expect(pauseLayout(options, null, "").rows[0]).toMatchObject({ left: true, right: false });
+    expect(metrics.uploads).toBe(8);
   });
 });
 

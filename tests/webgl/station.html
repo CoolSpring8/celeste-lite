@@ -41,6 +41,7 @@
     import { GameScene } from "../../src/GameScene.ts";
     import { StartScreenScene } from "../../src/StartScreenScene.ts";
     import { DEFAULT_GAME_OPTIONS } from "../../src/options.ts";
+    import { ChapterProgress } from "../../src/chapter/progress.ts";
     import { ROOM_ROUTES, routeFrames } from "../support/lantern-route.ts";
 
     const query = new URLSearchParams(location.search);
@@ -94,7 +95,12 @@
       class Review extends GameScene {
         create(data) {
           this.gameOptions = { ...DEFAULT_GAME_OPTIONS };
-          super.create({ checkpoint: def.id, ...data });
+          super.create({
+            progress: new ChapterProgress(null),
+            checkpoint: data.progress ? undefined : def.id,
+            ...data,
+          });
+          tick = 0;
           start = performance.now();
         }
         update(time, dt) {

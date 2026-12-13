@@ -1,50 +1,63 @@
 import Phaser from "phaser";
-import { VIEWPORT } from "./constants";
-
-const PROMPT = "PRESS C TO START";
-const PROMPT_COLOR = 0xdedee8;
-const PROMPT_FONT_SIZE = "10px";
+import { ChapterProgress, TrailMenu } from "./chapter/progress";
+import type { KeyBindings } from "./input/keybindings";
+import { loadGameOptions } from "./options";
+import { PixelLayer } from "./view/PixelLayer";
+import { paintTitle, paintTitleFrame } from "./view/titleArt";
 
 export class StartScreenScene extends Phaser.Scene {
-  private startKey: Phaser.Input.Keyboard.Key | null = null;
+  private menu!: TrailMenu;
+  private keys!: KeyBindings;
+  private layer!: PixelLayer;
+  private base!: HTMLCanvasElement;
+  private started = false;
+  private lastFrame = -1;
 
   constructor() {
     super("StartScreenScene");
   }
 
-  create(): void {
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.shutdown, this);
-    this.cameras.main.setBackgroundColor("#000000");
-    this.add
-      .rectangle(0, 0, VIEWPORT.width, VIEWPORT.height, 0x000000, 1)
-      .setOrigin(0)
-      .setScrollFactor(0);
-
-    this.add
-      .text(
-        Math.round(VIEWPORT.width * 0.5),
-        Math.round(VIEWPORT.height * 0.7),
-        PROMPT,
-        {
-          fontFamily: "monospace",
-          fontSize: PROMPT_FONT_SIZE,
-          color: `#${PROMPT_COLOR.toString(16).padStart(6, "0")}`,
-          align: "center",
-        },
-      )
-      .setOrigin(0.5)
-      .setScrollFactor(0);
-
-    this.startKey = this.input.keyboard?.addKey(Phaser.Input.Keyboard.KeyCodes.C) ?? null;
-    this.startKey?.on("down", this.startGame, this);
+  create(data?: { progress?: ChapterProgress }): void {
+    this.menu = new TrailMenu(data?.progress ?? new ChapterProgress());
+    this.keys = loadGameOptions().keyboardBindings;
+    this.layer = new PixelLayer(this, "lantern-title", 1);
+    this.base = paintTitle(this.keys);
+    this.started = false;
+    this.lastFrame = -1;
+    this.update(0);
+    this.input.keyboard?.on("keydown", this.onKeyDown, this);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.input.keyboard?.off("keydown", this.onKeyDown, this);
+      this.layer.destroy();
+    });
   }
 
-  private startGame(): void {
-    this.scene.start("GameScene");
+  update(time: number): void {
+    // The drawing is static apart from drifting snow and the lamp.
+    const frame = Math.floor(time / 50);
+    if (this.lastFrame === frame) return;
+    this.lastFrame = frame;
+    paintTitleFrame(this.layer.brush, this.base, this.menu, frame / 20);
+    this.layer.refresh();
   }
 
-  private shutdown(): void {
-    this.startKey?.off("down", this.startGame, this);
-    this.startKey = null;
+  private onKeyDown(event: KeyboardEvent): void {
+    if (event.repeat || this.started) return;
+    const { code } = event;
+    if (code === "ArrowUp" || this.keys.up.includes(code)) this.menu.move(-1);
+    else if (code === "ArrowDown" || this.keys.down.includes(code)) this.menu.move(1);
+    else if (code === "ArrowLeft" || this.keys.left.includes(code)) this.menu.selectRoom(-1);
+    else if (code === "ArrowRight" || this.keys.right.includes(code)) this.menu.selectRoom(1);
+    else if (
+      code === "KeyC" ||
+      code === "Enter" ||
+      code === "NumpadEnter" ||
+      this.keys.confirm.includes(code)
+    ) {
+      this.started = true;
+      this.scene.start("GameScene", { ...this.menu.start, progress: this.menu.progress });
+    } else return;
+    event.preventDefault();
+    this.lastFrame = -1;
   }
 }

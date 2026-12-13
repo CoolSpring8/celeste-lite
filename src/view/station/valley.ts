@@ -21,7 +21,7 @@ const views: Record<string, [sunX: number, sunY: number, peakX: number, peakY: n
   spire: [158, 70, 234, 75, 1.8],
   "lantern-walk": [85, 69, 245, 75, 2.45],
   beacon: [82, 46, 0, 0, 0],
-  title: [102, 47, 0, 0, 0],
+  title: [188, 47, 0, 0, 0],
 };
 
 export function paintSky(p: Studio, id: string, setting: Setting) {

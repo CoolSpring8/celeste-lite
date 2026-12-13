@@ -3,7 +3,9 @@ import type { AirDashAssist } from "./assists";
 import { CameraShake, type ScreenShakeAmount } from "./camera/CameraShake";
 import { COLORS, PLAYER_CONFIG, SIMULATION_DT, VIEWPORT, WORLD } from "./constants";
 import { DisplacementSystem } from "./displacement/DisplacementSystem";
-import { buildChapter } from "./chapter/rooms";
+import { buildChapter, LANTERN_X, STATION_ROOMS, SUMMIT } from "./chapter/rooms";
+import { ChapterProgress } from "./chapter/progress";
+import { COMPLETION_DELAY, CompletionView } from "./view/CompletionView";
 import { StationView } from "./view/station/StationView";
 import { crystalTint } from "./view/station/crystals";
 import { EntityWorld } from "./entities/EntityWorld";
@@ -78,6 +80,7 @@ import {
 import { LightingSource, LightingSystem } from "./lighting/LightingSystem";
 
 export interface GameStart {
+  progress?: ChapterProgress;
   practice?: boolean;
   checkpoint?: string;
 }
@@ -200,6 +203,10 @@ export class GameScene extends Phaser.Scene {
   private spawnX!: number;
   private spawnY!: number;
   private station?: StationView;
+  private practice = false;
+  private progress?: ChapterProgress;
+  private signalTime: number | null = null;
+  private completion?: CompletionView;
 
   private debugKey!: Phaser.Input.Keyboard.Key;
   private readonly heldKeyCodes = new Set<string>();
@@ -255,7 +262,16 @@ export class GameScene extends Phaser.Scene {
   create(start: GameStart = {}): void {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.shutdown, this);
 
+    this.practice = start.practice ?? false;
+    this.progress = start.progress ?? new ChapterProgress();
+    this.signalTime = null;
+    this.deathRespawnSequence = null;
+    this.forceCameraSnapNextFrame = true;
+    this.forceCameraUpdate = false;
+    this.pauseMenu.close();
+    this.unpauseRecovery.clear();
     this.accumulator = 0;
+    this.stepTolerance = FRAME_JITTER_SECONDS;
     this.simulationTime = 0;
     this.cameraShake.reset();
     this.refillShakePending = false;
@@ -266,7 +282,7 @@ export class GameScene extends Phaser.Scene {
     this.effectsPausedForPause = false;
     this.effectsPausedForFreeze = false;
 
-    const level = start.practice ? parseLevel() : buildChapter();
+    const level = this.practice ? parseLevel() : buildChapter();
     const checkpoint = level.rooms.find(room => room.id === start.checkpoint)?.checkpoint;
     this.world = level.world;
     this.rooms = level.rooms;
@@ -339,6 +355,11 @@ export class GameScene extends Phaser.Scene {
   update(_time: number, delta: number): void {
     const presentationFrameDt = toFloat(this.clampedDeltaSeconds(delta));
     const simulationFrameDt = this.clampedRawDeltaSeconds(delta);
+    if (this.signalTime !== null) {
+      this.updateSummit(simulationFrameDt, this.signalTime);
+      this.clearTransientKeyEdges();
+      return;
+    }
     this.gameplayEdgesConsumed = false;
     this.stepConfirmBuffer(toFloat(simulationFrameDt));
 
@@ -356,7 +377,7 @@ export class GameScene extends Phaser.Scene {
       this.renderFrame();
       const current = this.pauseMenu.current;
       if (current) {
-        this.pauseOverlay.render(current, this.captureKeyBindingAction);
+        this.pauseOverlay.render(current, this.captureKeyBindingAction, this.pauseLocation());
       } else {
         this.pauseOverlay.hide();
       }
@@ -450,6 +471,15 @@ export class GameScene extends Phaser.Scene {
       }
       if (beganTransition) continue;
 
+      if (this.currentRoom?.id === SUMMIT.id && stepSnapshot.onGround &&
+          stepSnapshot.x >= this.currentRoom.bounds.x + LANTERN_X) {
+        this.signalTime = 0;
+        this.progress?.reach(SUMMIT.id, true);
+        this.controls.clearTransientState();
+        this.stopScreenShake();
+        break;
+      }
+
       const stepFreeze = maxFloat(freeze, refillFreeze);
       if (stepFreeze > 0) {
         this.refillShakePending = refillFreeze > 0;
@@ -468,11 +498,45 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  private updateSummit(dt: number, elapsed: number): void {
+    if (elapsed >= COMPLETION_DELAY) {
+      if (this.menuPressed("cancel", MENU_CANCEL_CODES)) {
+        this.returnToTitle();
+        return;
+      }
+      if (this.menuPressed("confirm", MENU_CONFIRM_CODES) || this.pressedKeyCodes.has("KeyC")) {
+        this.scene.restart({ progress: this.progress });
+        return;
+      }
+    }
+    // Let the existing simulation bring the runner to rest and finish any
+    // live trails. There is no scripted pose, teleport, or extra player state.
+    const effects: PlayerEffect[] = [];
+    this.accumulateFrameTime(dt);
+    for (let step = 0; step < this.maxSteps && this.hasFixedStep(); step++) {
+      this.advanceWorldFixedStep();
+      this.advancePlayerOnlyFixedStep(effects, false);
+      this.finishLevelStep();
+      elapsed += FIXED_STEP_SECONDS;
+    }
+    this.signalTime = elapsed;
+    this.renderFrame(effects);
+    if (elapsed >= COMPLETION_DELAY && this.station) {
+      this.completion ??= new CompletionView(this);
+      this.completion.show(elapsed);
+    }
+  }
+
+  private returnToTitle(): void {
+    this.closePauseMenuImmediately();
+    this.scene.start("StartScreenScene", { progress: this.progress });
+  }
+
   private renderFrame(effects: PlayerEffect[] = []): void {
     // Project once after the last fixed step. Every screen-space effect
     // must see the same scroll that Phaser will use for the world.
     this.projectCamera();
-    this.station?.render(this.simulationTime, this.currentRoom);
+    this.station?.render(this.simulationTime, this.currentRoom, this.signalTime ?? 0);
     const snapshot = this.player.getSnapshot();
     this.playerView.render(snapshot);
     this.renderLighting(snapshot);
@@ -661,6 +725,8 @@ export class GameScene extends Phaser.Scene {
     this.refillEmitter?.destroy();
     this.lighting?.destroy();
     this.displacement?.destroy();
+    this.completion?.destroy();
+    this.completion = undefined;
     this.station?.destroy();
     this.station = undefined;
   }
@@ -1339,7 +1405,6 @@ export class GameScene extends Phaser.Scene {
       return;
     }
 
-
     const { x, y } = this.player;
     this.player.transitionTo(transition.playerTo, dt);
     this.playerView.moveHairBy(this.player.x - x, this.player.y - y);
@@ -1376,6 +1441,7 @@ export class GameScene extends Phaser.Scene {
 
     this.spawnX = checkpoint.x;
     this.spawnY = checkpoint.y;
+    if (!this.practice) this.progress?.reach(room.id);
   }
 
   private syncCurrentRoomToPoint(x: number, y: number): void {
@@ -1840,6 +1906,12 @@ export class GameScene extends Phaser.Scene {
     return this.deathRespawnSequence === null || this.deathRespawnSequence.respawnStarted;
   }
 
+  private pauseLocation(): string {
+    const i = STATION_ROOMS.findIndex((room) => room.id === this.currentRoom?.id);
+    if (i < 0) return "Practice";
+    return `${String(i + 1).padStart(2, "0")} / ${STATION_ROOMS.length}  ·  ${STATION_ROOMS[i].title}`;
+  }
+
   private createPauseRootMenu(): PauseActionMenu {
     const canRetry = this.canRetryFromPause();
     return {
@@ -1869,6 +1941,10 @@ export class GameScene extends Phaser.Scene {
           activate: (controller) => {
             controller.push(this.createOptionsMenu());
           },
+        },
+        {
+          label: "Return to Title",
+          activate: () => this.returnToTitle(),
         },
       ],
     };
