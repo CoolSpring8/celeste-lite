@@ -318,6 +318,96 @@ describe("GameScene frame pacing", () => {
   });
 });
 
+describe("GameScene camera scroll", () => {
+  async function createCameraScene(x: number, y: number) {
+    const scene = await createSceneHarness();
+    const level = parseLevel();
+    Object.assign(scene, level);
+    scene.syncCurrentRoomToPoint(x, y);
+    scene.player = new Player(x, y, level.world);
+    scene.refills = [];
+    delete scene.updateCamera;
+    delete scene.updateRoomTransition;
+    scene.cameras.main = {
+      scrollX: 0,
+      scrollY: 0,
+      setScroll(x: number, y: number) {
+        this.scrollX = x;
+        this.scrollY = y;
+      },
+    };
+    scene.forceCameraSnap();
+    scene.updateCamera(scene.player.getSnapshot(), 0);
+    return scene;
+  }
+
+  test("running to the same stop from either side retains subpixels across renders", async () => {
+    async function runToStop(startX: number, key: string, hz: number) {
+      // The platform in legacy-foothills spans both approaches to X = 232.
+      const scene = await createCameraScene(startX, 296);
+      const camera = scene.cameras.main;
+      const position = scene.world.cameraController;
+      const trace: number[] = [];
+      const ticksPerRender = 60 / hz;
+      scene.onKeyDown(keyDown(key));
+      for (let tick = 0; tick < 120; tick += ticksPerRender) {
+        if (tick === 16) scene.onKeyUp(keyUp(key));
+        runFrames(scene, 1, hz);
+        // Phaser preRender writes the floored scroll back once per render.
+        camera.scrollX = Math.floor(camera.scrollX);
+        camera.scrollY = Math.floor(camera.scrollY);
+        if ((tick + ticksPerRender) % 2 === 0) trace.push(position.x);
+      }
+      expect(scene.player.x).toBe(232);
+      expect(Math.abs(camera.scrollX - 72)).toBeLessThanOrEqual(1);
+      expect(position.x).toBeCloseTo(72, 1);
+      expect(camera.scrollX).toBe(Math.floor(position.x));
+      return trace;
+    }
+
+    for (const [x, key] of [[208, "ArrowRight"], [256, "ArrowLeft"]] as const) {
+      const trace = await runToStop(x, key, 60);
+      expect(await runToStop(x, key, 30)).toEqual(trace);
+      expect(await runToStop(x, key, 120)).toEqual(trace);
+    }
+  });
+
+  test("a camera lock holds both fractional coordinates when the target retreats", async () => {
+    const scene = await createCameraScene(208, 296);
+    const position = scene.world.cameraController;
+    scene.setCameraAnchor(65.75, 250.875, 1, 1);
+    scene.forceCameraSnap();
+    scene.updateCamera(scene.player.getSnapshot(), 0);
+    scene.setCameraLockMode("finalBoss");
+    scene.clearCameraAnchor();
+    scene.updateCamera(scene.player.getSnapshot(), SIMULATION_DT);
+    expect([position.x, position.y]).toEqual([65.75, 250.875]);
+  });
+
+  test("snaps and room transitions project whole pixels without losing either endpoint", async () => {
+    const scene = await createCameraScene(208, 296);
+    const camera = scene.cameras.main;
+    const position = scene.world.cameraController;
+    scene.setCameraAnchor(40.75, 255.875, 1, 1);
+    scene.forceCameraSnap();
+    scene.updateCamera(scene.player.getSnapshot(), 0);
+    expect([camera.scrollX, camera.scrollY]).toEqual([40, 255]);
+
+    scene.player.x = 440;
+    scene.setCameraAnchor(450.5, 258.25, 1, 1);
+    expect(scene.tryStartRoomTransition(scene.player.getSnapshot())).toBeTrue();
+    const transition = scene.roomTransition!;
+    expect([transition.fromScrollX, transition.fromScrollY]).toEqual([40.75, 255.875]);
+    scene.updateRoomTransition(transition.duration / 2);
+    expect(position.x).toBeGreaterThan(40.75);
+    expect(position.x).toBeLessThan(450.5);
+    expect([camera.scrollX, camera.scrollY]).toEqual([Math.floor(position.x), Math.floor(position.y)]);
+    scene.updateRoomTransition(transition.duration / 2);
+    expect([position.x, position.y]).toEqual([450.5, 258.25]);
+    expect([camera.scrollX, camera.scrollY]).toEqual([450, 258]);
+  });
+});
+
 describe("GameScene pause overlay", () => {
   async function createOverlayHarness() {
     const scene = await createSceneHarness();

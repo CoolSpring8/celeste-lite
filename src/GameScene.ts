@@ -1253,16 +1253,16 @@ export class GameScene extends Phaser.Scene {
       return false;
     }
 
-    const camera = this.cameras.main;
-    const target = this.computeCameraTarget(snapshot, camera, nextRoom);
+    const camera = this.world.cameraController;
+    const target = this.computeCameraTarget(snapshot, nextRoom);
     this.roomTransition = {
       from: this.currentRoom,
       to: nextRoom,
       direction,
       elapsed: 0,
       duration: ROOM_TRANSITION_DURATION,
-      fromScrollX: camera.scrollX,
-      fromScrollY: camera.scrollY,
+      fromScrollX: camera.x,
+      fromScrollY: camera.y,
       toScrollX: target.x,
       toScrollY: target.y,
     };
@@ -1360,19 +1360,21 @@ export class GameScene extends Phaser.Scene {
 
     transition.elapsed = Math.min(transition.duration, transition.elapsed + dt);
     const t = transition.duration <= 0 ? 1 : transition.elapsed / transition.duration;
-    const eased = Phaser.Math.Easing.Cubic.Out(t);
-    const scrollX = Phaser.Math.Linear(transition.fromScrollX, transition.toScrollX, eased);
-    const scrollY = Phaser.Math.Linear(transition.fromScrollY, transition.toScrollY, eased);
-    this.cameras.main.setScroll(scrollX, scrollY);
-
-    if (t >= 1) {
-      this.currentRoom = transition.to;
-      this.roomTransition = null;
-      this.setCheckpoint(this.currentRoom);
-      this.player.onTransition(transition.direction);
-      this.cameras.main.setScroll(transition.toScrollX, transition.toScrollY);
-      this.forceCameraSnapNextFrame = false;
+    if (t < 1) {
+      const eased = Phaser.Math.Easing.Cubic.Out(t);
+      this.setCameraPosition(
+        Phaser.Math.Linear(transition.fromScrollX, transition.toScrollX, eased),
+        Phaser.Math.Linear(transition.fromScrollY, transition.toScrollY, eased),
+      );
+      return;
     }
+
+    this.currentRoom = transition.to;
+    this.roomTransition = null;
+    this.setCheckpoint(this.currentRoom);
+    this.player.onTransition(transition.direction);
+    this.setCameraPosition(transition.toScrollX, transition.toScrollY);
+    this.forceCameraSnapNextFrame = false;
   }
 
   private setCheckpoint(room: LevelRoom): void {
@@ -1392,22 +1394,31 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  private setCameraPosition(x: number, y: number): void {
+    // Phaser's roundPixels writes floored scroll back during preRender.
+    // Keep the fractional position on the controller for the next tick.
+    const camera = this.world.cameraController;
+    camera.x = x;
+    camera.y = y;
+    this.cameras.main.setScroll(Math.floor(x), Math.floor(y));
+  }
+
   private updateCamera(
     snapshot: ReturnType<Player["getSnapshot"]>,
     dt: number,
     room: LevelRoom = this.currentRoom,
   ): void {
-    const camera = this.cameras.main;
+    const camera = this.world.cameraController;
     const roomBounds = this.cameraScrollBounds(room);
-    const target = this.computeCameraTarget(snapshot, camera, room);
+    const target = this.computeCameraTarget(snapshot, room);
 
     let nextX = target.x;
     let nextY = target.y;
 
     if (!this.forceCameraSnapNextFrame) {
       const smooth = 1 - Math.pow(CAMERA_SMOOTH_BASE, dt);
-      nextX = camera.scrollX + (target.x - camera.scrollX) * smooth;
-      nextY = camera.scrollY + (target.y - camera.scrollY) * smooth;
+      nextX = camera.x + (target.x - camera.x) * smooth;
+      nextY = camera.y + (target.y - camera.y) * smooth;
       if (Math.abs(target.x - nextX) < CAMERA_SETTLE_EPSILON) {
         nextX = target.x;
       }
@@ -1419,7 +1430,7 @@ export class GameScene extends Phaser.Scene {
     nextX = this.keepPlayerHorizontallyVisible(snapshot, nextX, roomBounds);
     nextY = this.keepPlayerVerticallyVisible(snapshot, nextY, roomBounds, dt);
 
-    camera.setScroll(nextX, nextY);
+    this.setCameraPosition(nextX, nextY);
     this.forceCameraSnapNextFrame = false;
   }
 
@@ -1468,7 +1479,6 @@ export class GameScene extends Phaser.Scene {
 
   private computeCameraTarget(
     snapshot: ReturnType<Player["getSnapshot"]>,
-    camera: Phaser.Cameras.Scene2D.Camera,
     room: LevelRoom,
   ): Phaser.Math.Vector2 {
     const controller = this.world.cameraController;
@@ -1495,14 +1505,14 @@ export class GameScene extends Phaser.Scene {
 
     if (controller.lockMode !== "none") {
       if (controller.lockMode !== "boostSequence") {
-        clampedX = Math.max(clampedX, camera.scrollX);
+        clampedX = Math.max(clampedX, controller.x);
       }
 
       if (controller.lockMode === "finalBoss") {
-        clampedY = Math.max(clampedY, camera.scrollY);
+        clampedY = Math.max(clampedY, controller.y);
       } else if (controller.lockMode === "boostSequence") {
         controller.upwardMaxY = Math.min(
-          camera.scrollY + CAMERA_BOOST_UPWARD_MAX_Y_OFFSET,
+          controller.y + CAMERA_BOOST_UPWARD_MAX_Y_OFFSET,
           controller.upwardMaxY,
         );
         clampedY = Math.min(clampedY, controller.upwardMaxY);
