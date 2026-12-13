@@ -1,5 +1,6 @@
 import Phaser from "phaser";
 import type { AirDashAssist } from "./assists";
+import { CameraShake, type ScreenShakeAmount } from "./camera/CameraShake";
 import { COLORS, PLAYER_CONFIG, SIMULATION_DT, VIEWPORT, WORLD } from "./constants";
 import { DisplacementSystem } from "./displacement/DisplacementSystem";
 import { EntityWorld, spikeTriangles } from "./entities/EntityWorld";
@@ -131,8 +132,6 @@ const FIXED_STEP_SECONDS = 1 / 60;
 const FRAME_JITTER_SECONDS = 0.0005;
 const MAX_FRAME_DELTA = 0.1;
 const CONFIRM_SKIP_BUFFER_FRAMES = 2;
-const DEATH_SHAKE_DURATION_MS = 120;
-const DEATH_SHAKE_INTENSITY = 0.0026;
 const PLAYER_LIGHT_OFFSET_Y = {
   normal: -8,
   crouched: -3,
@@ -172,6 +171,11 @@ const GAMEPLAY_BUTTON_BUFFER_TIMES: Record<GameplayButtonAction, number> = {
 const ON_OFF_CHOICES: readonly PauseMenuChoice<boolean>[] = [
   { label: "OFF", value: false },
   { label: "ON", value: true },
+];
+const SHAKE_CHOICES: readonly PauseMenuChoice<ScreenShakeAmount>[] = [
+  { label: "OFF", value: 0 },
+  { label: "50%", value: 50 },
+  { label: "100%", value: 100 },
 ];
 const AIR_DASH_CHOICES: readonly PauseMenuChoice<AirDashAssist>[] = [
   { label: "Default", value: "default" },
@@ -233,6 +237,8 @@ export class GameScene extends Phaser.Scene {
   private introIrisState: IntroIrisState | null = null;
   private forceCameraUpdate = false;
   private forceCameraSnapNextFrame = true;
+  private readonly cameraShake = new CameraShake();
+  private refillShakePending = false;
   private debugInputs: { controls: PlayerControls; history: InputHistory } | null = null;
   private inputHistoryView!: InputHistoryView;
 
@@ -245,6 +251,8 @@ export class GameScene extends Phaser.Scene {
 
     this.accumulator = 0;
     this.simulationTime = 0;
+    this.cameraShake.reset();
+    this.refillShakePending = false;
     this.resetGameplayInputSampling();
     this.confirmBufferTimer = 0;
     this.freezeTimer = 0;
@@ -291,9 +299,9 @@ export class GameScene extends Phaser.Scene {
     this.refillEmitter.setDepth(4);
     this.createRefills(this.world.refills);
 
-    const camera = this.cameras.main;
-    camera.roundPixels = true;
-    camera.setBounds(0, 0, this.world.cols * WORLD.tile, this.world.rows * WORLD.tile);
+    // The logical target is room-clamped. Phaser bounds would clip a
+    // negative shake offset at the edge of the world during preRender.
+    this.cameras.main.roundPixels = true;
 
     const kb = this.input.keyboard!;
     kb.on("keydown", this.onKeyDown, this);
@@ -412,38 +420,29 @@ export class GameScene extends Phaser.Scene {
 
       const stepEffects = this.player.consumeEffects();
       const stepSnapshot = this.player.getSnapshot();
+      this.applyCameraEffects(stepSnapshot, stepEffects);
       const spike = this.world.collidesWithSpike(
         this.player.getHurtboxBounds(),
         stepSnapshot.vx,
         stepSnapshot.vy,
       );
-      if (spike) {
-        if (this.beginSpikeDeathRespawn(stepSnapshot, spike.dir)) {
-          this.playerView.tick(stepSnapshot, stepEffects, this.fixedDt);
-          this.applyDisplacementEffects(stepSnapshot, stepEffects);
-          effects.push(...stepEffects);
-          this.accumulator = 0;
-          steps++;
-          break;
-        }
-      }
-
-      const snapshot = this.player.getSnapshot();
-      this.playerView.tick(snapshot, stepEffects, this.fixedDt);
-      this.applyDisplacementEffects(snapshot, stepEffects);
+      const died = spike && this.beginSpikeDeathRespawn(stepSnapshot, spike.dir);
+      this.playerView.tick(stepSnapshot, stepEffects, this.fixedDt);
       effects.push(...stepEffects);
 
-      if (this.tryStartRoomTransition(snapshot)) {
-        break;
-      }
-      if (this.tryHandleBottomFallout(snapshot)) {
-        break;
-      }
-      this.finishSimulationStep();
+      const interrupted = died ||
+        this.tryStartRoomTransition(stepSnapshot) ||
+        this.tryHandleBottomFallout(stepSnapshot);
+      this.finishLevelStep();
       steps++;
+      if (interrupted) {
+        this.accumulator = 0;
+        break;
+      }
 
       const stepFreeze = maxFloat(freeze, refillFreeze);
       if (stepFreeze > 0) {
+        this.refillShakePending = refillFreeze > 0;
         this.freezeTimer = stepFreeze;
         this.setFreezeEffectsPaused(true);
       }
@@ -507,6 +506,12 @@ export class GameScene extends Phaser.Scene {
     this.accumulator -= FIXED_STEP_SECONDS;
   }
 
+  private finishLevelStep(): void {
+    // Hitstop consumes a fixed step without running the level's raw clock.
+    this.cameraShake.update(this.fixedDt, this.gameOptions.screenShakeEffects);
+    this.finishSimulationStep();
+  }
+
   private finishSimulationStep(): void {
     this.consumeFixedStep();
     // A catch-up frame can contain both the control-return tick and the repause tick.
@@ -534,6 +539,11 @@ export class GameScene extends Phaser.Scene {
     this.freezeTimer = stepTimer(this.freezeTimer, this.fixedDt);
     this.finishSimulationStep();
     if (this.freezeTimer === 0) {
+      // RefillRoutine yields through the freeze before requesting Shake().
+      if (this.refillShakePending) {
+        this.cameraShake.start();
+        this.refillShakePending = false;
+      }
       this.setFreezeEffectsPaused(false);
     }
   }
@@ -546,7 +556,7 @@ export class GameScene extends Phaser.Scene {
       this.player.tickInputBuffers(this.fixedDt, this.currentGameplayBufferHeldState());
       this.advanceWorldFixedStep();
       this.updateRoomTransition(this.fixedDt);
-      this.finishSimulationStep();
+      this.finishLevelStep();
       steps++;
     }
 
@@ -566,7 +576,7 @@ export class GameScene extends Phaser.Scene {
       if (this.deathRespawnSequence !== null && this.deathRespawnSequence.respawnStarted) {
         this.advancePlayerOnlyFixedStep(effects, false);
       }
-      this.finishSimulationStep();
+      this.finishLevelStep();
       steps++;
     }
 
@@ -626,24 +636,6 @@ export class GameScene extends Phaser.Scene {
   forceCameraSnap(): void {
     this.forceCameraSnapNextFrame = true;
     this.world.cameraController.upwardMaxY = Number.POSITIVE_INFINITY;
-  }
-
-  addCameraImpulse(x: number, y: number): void {
-    if (x === 0 && y === 0) return;
-    const intensity = Phaser.Math.Clamp(Math.hypot(x, y) * 0.00045, 0.0006, 0.0018);
-    this.requestScreenShake(45, intensity);
-  }
-
-  private requestDeathShake(): void {
-    this.requestScreenShake(DEATH_SHAKE_DURATION_MS, DEATH_SHAKE_INTENSITY);
-  }
-
-  requestScreenShake(durationMs: number, intensity: number): void {
-    if (!this.gameOptions.screenShakeEffects) {
-      return;
-    }
-
-    this.cameras.main.shake(durationMs, intensity);
   }
 
   shutdown(): void {
@@ -913,7 +905,7 @@ export class GameScene extends Phaser.Scene {
     if (!this.player.die({ x: 0, y: 0 }, true)) {
       return;
     }
-    this.requestDeathShake();
+    this.cameraShake.start();
     this.controls.clearTransientState();
     this.resetGameplayInputSampling();
     this.accumulator = 0;
@@ -939,12 +931,11 @@ export class GameScene extends Phaser.Scene {
     if (!this.player.die(this.spikeDirectionVector(spikeDir))) {
       return false;
     }
-    this.requestDeathShake();
+    this.cameraShake.start();
     this.freezeTimer = 0;
     this.setFreezeEffectsPaused(false);
     this.controls.clearTransientState();
     this.resetGameplayInputSampling();
-    this.accumulator = 0;
     this.startDeathRespawnSequence({
       kind: "spike",
       exploded: false,
@@ -1165,7 +1156,7 @@ export class GameScene extends Phaser.Scene {
 
     while (this.hasFixedStep() && steps < this.maxSteps) {
       this.advancePlayerOnlyFixedStep(effects);
-      this.finishSimulationStep();
+      this.finishLevelStep();
       steps++;
 
       if (!this.player.timePaused && this.deathRespawnSequence === null) {
@@ -1187,17 +1178,19 @@ export class GameScene extends Phaser.Scene {
     this.updateCamera(stepSnapshot, this.fixedDt);
     const stepEffects = this.player.consumeEffects();
     this.playerView.tick(stepSnapshot, stepEffects, this.fixedDt);
-    this.applyDisplacementEffects(stepSnapshot, stepEffects);
+    this.applyCameraEffects(stepSnapshot, stepEffects);
     effects.push(...stepEffects);
   }
 
-  private applyDisplacementEffects(
+  private applyCameraEffects(
     snapshot: ReturnType<Player["getSnapshot"]>,
     effects: readonly PlayerEffect[],
   ): void {
     for (const effect of effects) {
       if (effect.type === "dash_begin") {
         this.displacement.addBurst(snapshot.centerX, snapshot.centerY);
+      } else if (effect.type === "dash_start" && effect.shakeDirection) {
+        this.cameraShake.start(0.2, effect.shakeDirection);
       }
     }
   }
@@ -1237,7 +1230,6 @@ export class GameScene extends Phaser.Scene {
     };
     this.controls.clearTransientState();
     this.resetGameplayInputSampling();
-    this.accumulator = 0;
     this.freezeTimer = 0;
     this.setFreezeEffectsPaused(false);
     return true;
@@ -1266,10 +1258,9 @@ export class GameScene extends Phaser.Scene {
     if (!this.player.die({ x: 0, y: 0 })) {
       return false;
     }
-    this.requestDeathShake();
+    this.cameraShake.start();
     this.controls.clearTransientState();
     this.resetGameplayInputSampling();
-    this.accumulator = 0;
     this.freezeTimer = 0;
     this.setFreezeEffectsPaused(false);
     this.roomTransition = null;
@@ -1371,7 +1362,10 @@ export class GameScene extends Phaser.Scene {
 
   private projectCamera(): void {
     const camera = this.world.cameraController;
-    this.cameras.main.setScroll(Math.floor(camera.x), Math.floor(camera.y));
+    this.cameras.main.setScroll(
+      Math.floor(addFloat(camera.x, this.cameraShake.x)),
+      Math.floor(addFloat(camera.y, this.cameraShake.y)),
+    );
   }
 
   private updateCamera(
@@ -1774,7 +1768,6 @@ export class GameScene extends Phaser.Scene {
     for (const refill of consumed) {
       this.refillEmitter.setParticleTint(this.refillColor(refill.type));
       this.refillEmitter.emitParticleAt(refill.x, refill.visualY, 7);
-      this.requestScreenShake(40, 0.0012);
     }
 
     this.syncRefillViews();
@@ -1994,10 +1987,10 @@ export class GameScene extends Phaser.Scene {
   }
 
   private createOptionsMenu(): PauseOptionsMenu {
-    const screenShakeOption: PauseMenuOption<boolean> = {
+    const screenShakeOption: PauseMenuOption<ScreenShakeAmount> = {
       label: "Screen Shake Effects",
-      values: ON_OFF_CHOICES,
-      valueIndex: this.gameOptions.screenShakeEffects ? 1 : 0,
+      values: SHAKE_CHOICES,
+      valueIndex: SHAKE_CHOICES.findIndex((choice) => choice.value === this.gameOptions.screenShakeEffects),
     };
     const dynamicHairOption: PauseMenuOption<boolean> = {
       label: "Dynamic Hair",
@@ -2245,7 +2238,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   private stopScreenShake(): void {
-    this.cameras.main.resetFX();
+    this.cameraShake.stop();
+    this.refillShakePending = false;
   }
 
   private advanceUnpauseRecovery(): boolean {

@@ -226,6 +226,11 @@ describe("GameScene pause overlay", () => {
     controller.open(options);
     controller.moveHorizontal(-1);
     overlay.render(options);
+    expect(recolored).toEqual(["<"]); // 50% to Off leaves the right arrow available.
+    recolored.length = 0;
+    controller.moveHorizontal(1);
+    controller.moveHorizontal(1);
+    overlay.render(options);
     expect(recolored).toEqual(["<", ">"]);
   });
 });
@@ -691,7 +696,7 @@ describe("GameScene respawn timing", () => {
     Object.assign(scene, level);
     scene.player = new Player(level.spawnX, level.spawnY, level.world);
     scene.refills = [];
-    scene.gameOptions.screenShakeEffects = false;
+    scene.gameOptions.screenShakeEffects = 0;
     scene.playerView.startDeath = () => {};
     scene.playerView.resetDeathRespawn = () => {};
     scene.beginNormalRespawn();
@@ -749,7 +754,6 @@ describe("GameScene respawn timing", () => {
   test("a 30 Hz frame can resume the reveal on tick 10 and repause on tick 11", async () => {
     const scene = await startRespawn();
     scene.pauseMenu = new PauseMenuController();
-    scene.cameras.main.resetFX = () => {};
     runFrames(scene, 25);
     const before = scene.deathRespawnSequence!.elapsed;
     scene.unpauseRecovery.start(scene.currentUnpauseRecoveryHeldState());

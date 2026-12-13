@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { SIMULATION_DT, VIEWPORT } from "../../src/constants.ts";
+import { CameraShake } from "../../src/camera/CameraShake.ts";
 import type { ProjectedDisplacementBurst } from "../../src/displacement/ripple.ts";
 import { parseLevel } from "../../src/level.ts";
+import { PauseMenuController } from "../../src/pause/menu.ts";
 import { Player } from "../../src/player/Player.ts";
 import { createSceneHarness, keyDown, keyUp, runFrames } from "../support/game-scene.ts";
 
@@ -87,6 +89,142 @@ describe("GameScene camera scroll", () => {
     expect(frames).toHaveLength(3);
     expect(lights[0]).toEqual(lights[1]);
     expect(lights[2][0]).toBeGreaterThan(lights[1][0]);
+  });
+
+  test("the default dash shake waits for motion, follows the final aim and leaves the camera lock alone", async () => {
+    const scene = await createCameraScene(208, 296);
+    const { lights, frames } = await captureProjections(scene);
+    const position = scene.world.cameraController;
+    const camera = scene.cameras.main;
+    scene.setCameraAnchor(48.75, 252.5, 1, 1);
+    scene.forceCameraSnap();
+    runFrames(scene, 1);
+    scene.onKeyDown(keyDown("KeyK"));
+    runFrames(scene, 1);
+    scene.onKeyDown(keyDown("ArrowUp"));
+    for (let i = 0; i < 3; i++) {
+      runFrames(scene, 1);
+      expect([camera.scrollX, camera.scrollY]).toEqual([48, 252]);
+    }
+    for (const y of [253, 253, 251, 251, 251, 253, 253, 251, 252]) {
+      runFrames(scene, 1);
+      expect([position.x, position.y]).toEqual([48.75, 252.5]);
+      expect([camera.scrollX, camera.scrollY]).toEqual([48, y]);
+      expect(lights.at(-1)).toEqual([48, y]);
+      const ripple = frames.at(-1)![0];
+      expect(ripple.screenY).toBe(VIEWPORT.height - (ripple.y - y));
+    }
+  });
+
+  test("a down-diagonal ground slide shakes along the aim, then floors the combined scroll", async () => {
+    const scene = await createCameraScene(208, 296);
+    scene.gameOptions.screenShakeEffects = 100;
+    scene.setCameraAnchor(48.75, 252.125, 1, 1);
+    scene.forceCameraSnap();
+    runFrames(scene, 1);
+    scene.onKeyDown(keyDown("ArrowRight"));
+    scene.onKeyDown(keyDown("ArrowDown"));
+    scene.onKeyDown(keyDown("KeyK"));
+    runFrames(scene, 5);
+    expect(scene.player.vy).toBe(0);
+    expect(scene.player.vx).toBeGreaterThan(0);
+    // Adding -3 / sqrt(2) before flooring preserves the fractional origins.
+    expect([scene.cameras.main.scrollX, scene.cameras.main.scrollY]).toEqual([46, 250]);
+    runFrames(scene, 2);
+    expect([scene.cameras.main.scrollX, scene.cameras.main.scrollY]).toEqual([50, 253]);
+  });
+
+  test("full shake works at a world edge and takes the same ticks at different display rates", async () => {
+    async function sample(hz: number, amount: 0 | 100) {
+      const scene = await createCameraScene(44, 296);
+      scene.gameOptions.screenShakeEffects = amount;
+      scene.setCameraAnchor(0, 240, 1, 1);
+      scene.onKeyDown(keyDown("ArrowRight"));
+      scene.onKeyDown(keyDown("KeyK"));
+      const scroll: number[] = [];
+      for (let i = 0; i < 9; ++i) {
+        runFrames(scene, hz / 30, hz);
+        expect(scene.world.cameraController.x).toBe(0);
+        expect(scene.cameras.main.scrollY).toBe(240);
+        scroll.push(scene.cameras.main.scrollX);
+      }
+      return scroll;
+    }
+    for (const hz of [30, 60, 120]) {
+      expect(await sample(hz, 100)).toEqual([0, 0, -2, 2, 2, -1, 1, -1, 0]);
+      expect(await sample(hz, 0)).toEqual(Array(9).fill(0));
+    }
+  });
+
+  test("pause clears a held pulse immediately and exposes Off, 50% and 100%", async () => {
+    const scene = await createCameraScene(208, 296);
+    scene.pauseMenu = new PauseMenuController();
+    scene.pauseOverlay.render = () => {};
+    scene.setCameraAnchor(48, 240, 1, 1);
+    runFrames(scene, 1);
+    scene.onKeyDown(keyDown("KeyK"));
+    runFrames(scene, 5);
+    expect(scene.cameras.main.scrollX).toBe(47);
+    scene.onKeyDown(keyDown("KeyP"));
+    runFrames(scene, 1);
+    expect(scene.pauseMenu.isOpen).toBeTrue();
+    expect(scene.cameras.main.scrollX).toBe(48);
+    const option = scene.createOptionsMenu().items[0];
+    expect(option.valueIndex).toBe(1);
+    expect(option.values.map(({ value }) => value)).toEqual([0, 50, 100]);
+  });
+
+  test("a refill waits out hitstop before starting its own shake", async () => {
+    const scene = await createCameraScene(208, 270);
+    scene.gameOptions.screenShakeEffects = 100;
+    scene.cameraShake = new CameraShake(() => 0);
+    runFrames(scene, 1);
+    const entity = scene.world.refills[0];
+    entity.x = scene.player.x;
+    entity.y = scene.player.y - 4;
+    scene.player.dashesLeft = 0;
+    const sprite = { setVisible() {}, setPosition() {} };
+    scene.refills = [{ entity, glow: sprite, body: sprite }];
+    scene.refillEmitter.setParticleTint = () => {};
+    scene.refillEmitter.emitParticleAt = () => {};
+    runFrames(scene, 1);
+    expect(entity.active).toBeFalse();
+    expect(scene.freezeTimer).toBeGreaterThan(0);
+    runFrames(scene, 3);
+    expect([scene.cameraShake.x, scene.cameraShake.y]).toEqual([0, 0]);
+    runFrames(scene, 1);
+    expect([scene.cameraShake.x, scene.cameraShake.y]).toEqual([-4, -4]);
+  });
+
+  test("hitstop holds an active sample and a room pan continues its decay", async () => {
+    const scene = await createCameraScene(208, 296);
+    runFrames(scene, 2);
+    scene.cameraShake.start(0.2, { x: 1, y: 0 });
+    runFrames(scene, 1);
+    expect(scene.cameras.main.scrollX).toBe(47);
+    scene.freezeTimer = 0.05;
+    runFrames(scene, 3);
+    expect(scene.cameras.main.scrollX).toBe(47);
+    scene.player.x = 440;
+    expect(scene.tryStartRoomTransition(scene.player.getSnapshot())).toBeTrue();
+    for (const x of [-1, 1, 1, 1, -1, -1, 1, 0]) {
+      runFrames(scene, 1);
+      expect(scene.cameras.main.scrollX).toBe(Math.floor(scene.world.cameraController.x + x));
+    }
+  });
+
+  test("death on dash commit replaces the directional request on the same tick", async () => {
+    const scene = await createCameraScene(208, 296);
+    scene.cameraShake = new CameraShake(() => 0.99);
+    scene.playerView.startDeathRecoil = () => {};
+    runFrames(scene, 1);
+    scene.onKeyDown(keyDown("ArrowRight"));
+    scene.onKeyDown(keyDown("KeyK"));
+    runFrames(scene, 4);
+    scene.world.collidesWithSpike = () => ({ dir: "up" });
+    runFrames(scene, 1);
+    expect(scene.player.getSnapshot().dead).toBeTrue();
+    expect([scene.cameraShake.x, scene.cameraShake.y]).toEqual([1, 1]);
   });
 
   test("running to the same stop from either side retains subpixels across renders", async () => {
@@ -179,7 +317,7 @@ describe("GameScene camera scroll", () => {
     const position = scene.world.cameraController;
     scene.playerView.startDeath = () => {};
     scene.playerView.resetDeathRespawn = () => {};
-    scene.gameOptions.screenShakeEffects = false;
+    scene.gameOptions.screenShakeEffects = 0;
     scene.spawnX = 548;
     scene.spawnY = 112;
     scene.beginNormalRespawn();

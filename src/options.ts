@@ -3,6 +3,7 @@ import {
   type AirDashAssist,
   type AssistOptions,
 } from "./assists";
+import type { ScreenShakeAmount } from "./camera/CameraShake";
 import {
   DEFAULT_KEY_BINDINGS,
   normalizeKeyBindings,
@@ -15,7 +16,7 @@ export interface StorageLike {
 }
 
 export interface GameOptions extends AssistOptions {
-  screenShakeEffects: boolean;
+  screenShakeEffects: ScreenShakeAmount;
   dynamicHair: boolean;
   keyboardBindings: KeyBindings;
 }
@@ -23,7 +24,7 @@ export interface GameOptions extends AssistOptions {
 export const GAME_OPTIONS_STORAGE_KEY = "celeste-lite.options";
 
 export const DEFAULT_GAME_OPTIONS: Readonly<GameOptions> = Object.freeze({
-  screenShakeEffects: true,
+  screenShakeEffects: 50,
   dynamicHair: true,
   keyboardBindings: normalizeKeyBindings(DEFAULT_KEY_BINDINGS),
   ...DEFAULT_ASSIST_OPTIONS,
@@ -61,9 +62,7 @@ function resolveStorage(storage?: StorageLike): StorageLike {
 
 function normalizeGameOptions(value: Partial<GameOptions> | null | undefined): GameOptions {
   return {
-    screenShakeEffects: typeof value?.screenShakeEffects === "boolean"
-      ? value.screenShakeEffects
-      : DEFAULT_GAME_OPTIONS.screenShakeEffects,
+    screenShakeEffects: normalizeScreenShake(value?.screenShakeEffects),
     dynamicHair: typeof value?.dynamicHair === "boolean"
       ? value.dynamicHair
       : DEFAULT_GAME_OPTIONS.dynamicHair,
@@ -76,6 +75,14 @@ function normalizeGameOptions(value: Partial<GameOptions> | null | undefined): G
       ? value.invincibility
       : DEFAULT_GAME_OPTIONS.invincibility,
   };
+}
+
+function normalizeScreenShake(value: unknown): ScreenShakeAmount {
+  // Older saves used an on/off switch. Preserve an explicit opt-out.
+  if (value === false) return 0;
+  return value === 0 || value === 50 || value === 100
+    ? value
+    : DEFAULT_GAME_OPTIONS.screenShakeEffects;
 }
 
 function normalizeAirDashes(value: unknown): AirDashAssist {

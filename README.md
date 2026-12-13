@@ -54,6 +54,10 @@ Default keyboard controls:
 
 Keyboard bindings and assist options can be changed from the pause menu.
 
+**Pause → Options → Screen Shake Effects** offers Off, 50% (default), and 100%.
+At 50%, a dash moves the camera one pixel on each active axis. See the
+[camera reference checks](docs/camera.md) for the measured full-strength offsets.
+
 Dynamic Hair is on by default. With one dash, the hook settles back into the original √11 shape when you stop. With two dashes, it waves at rest. For the static glyph, turn off **Pause → Options → Dynamic Hair**. The game remembers your choice.
 
 The upper-right history shows the last 17 input combinations, newest first. An arrow shows direction. The badges use the same action labels across key bindings. `J` means jump, `X` dash, `G` grab, and `Z` crouch dash.

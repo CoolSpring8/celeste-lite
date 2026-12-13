@@ -26,6 +26,11 @@ export class CameraShake {
 
   constructor(private readonly random: () => number = Math.random) {}
 
+  reset(): void {
+    this.time = 0;
+    this.stop();
+  }
+
   start(duration = 0.3, direction?: Readonly<Vec2Like>): void {
     this.remaining = maxFloat(this.remaining, duration);
     const x = direction?.x ?? 0;

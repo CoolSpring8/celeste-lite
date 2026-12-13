@@ -1,4 +1,5 @@
 import type { PlayerIntroStateSnapshot } from "./intro";
+import type { Vec2Like } from "./math";
 
 export type PlayerState = "normal" | "climb" | "dash" | "intro_start" | "intro_respawn";
 
@@ -40,6 +41,7 @@ export interface PlayerEffect {
   type: PlayerEffectType;
   dirX?: number;
   dirY?: number;
+  shakeDirection?: Readonly<Vec2Like>;
   wallDir?: number;
   impact?: number;
   extended?: boolean;

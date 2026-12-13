@@ -22,11 +22,23 @@ function createStorage(initial: Record<string, string> = {}): StorageLike {
 }
 
 describe("Game options", () => {
-  test("a fresh game enables screen shake and dynamic hair", () => {
+  test("a fresh game enables 50% screen shake and dynamic hair", () => {
     const options = loadGameOptions(createStorage());
     expect(options).toEqual(DEFAULT_GAME_OPTIONS);
-    expect(options.screenShakeEffects).toBeTrue();
+    expect(options.screenShakeEffects).toBe(50);
     expect(options.dynamicHair).toBeTrue();
+  });
+
+  test("screen shake preserves legacy opt-outs, defaults old opt-ins to 50% and saves all strengths", () => {
+    const storage = createStorage();
+    for (const [stored, expected] of [[false, 0], [true, 50], [25, 50], ["100", 50]] as const) {
+      storage.setItem(GAME_OPTIONS_STORAGE_KEY, JSON.stringify({ screenShakeEffects: stored }));
+      expect(loadGameOptions(storage).screenShakeEffects).toBe(expected);
+    }
+    for (const screenShakeEffects of [0, 50, 100] as const) {
+      saveGameOptions({ ...DEFAULT_GAME_OPTIONS, screenShakeEffects }, storage);
+      expect(loadGameOptions(storage).screenShakeEffects).toBe(screenShakeEffects);
+    }
   });
 
   test("an explicit dynamic hair preference overrides the default across reloads", () => {
@@ -41,7 +53,7 @@ describe("Game options", () => {
     const storage = createStorage();
 
     saveGameOptions({
-      screenShakeEffects: false,
+      screenShakeEffects: 0,
       dynamicHair: true,
       keyboardBindings: {
         ...DEFAULT_KEY_BINDINGS,
@@ -55,7 +67,7 @@ describe("Game options", () => {
 
     expect(storage.getItem(GAME_OPTIONS_STORAGE_KEY)).toBe(
       JSON.stringify({
-        screenShakeEffects: false,
+        screenShakeEffects: 0,
         dynamicHair: true,
         keyboardBindings: {
           ...DEFAULT_KEY_BINDINGS,
@@ -68,7 +80,7 @@ describe("Game options", () => {
       }),
     );
     expect(loadGameOptions(storage)).toEqual({
-      screenShakeEffects: false,
+      screenShakeEffects: 0,
       dynamicHair: true,
       keyboardBindings: {
         ...DEFAULT_KEY_BINDINGS,
@@ -87,7 +99,7 @@ describe("Game options", () => {
     });
 
     expect(loadGameOptions(storage)).toEqual({
-      screenShakeEffects: false,
+      screenShakeEffects: 0,
       dynamicHair: true,
       keyboardBindings: DEFAULT_KEY_BINDINGS,
       infiniteStamina: false,

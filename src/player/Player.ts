@@ -1285,6 +1285,9 @@ export class Player extends Actor {
       type: "dash_start",
       dirX: this.dashDir.x,
       dirY: this.dashDir.y,
+      // DashCoroutine shakes along the committed aim before a ground slide
+      // redirects the motion and slash horizontally.
+      shakeDirection: dir,
       dashColor: this.resolveDashTrailColor(),
     });
     this.emitDashTrail();

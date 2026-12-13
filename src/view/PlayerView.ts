@@ -549,11 +549,9 @@ export class PlayerView {
           this.captureDashVisuals(snapshot, effect);
           this.emitDashCommitBurst(snapshot);
           this.emitDashSlash(snapshot);
-          this.addCameraImpulse(this.dashDirX * 3, this.dashDirY * 3);
           break;
         case "wall_bounce":
           this.squash(0.55, 1.5);
-          this.shakeCamera(70, 0.003);
           break;
         case "respawn_pop":
           this.squash(1.5, 0.5);
@@ -1109,18 +1107,6 @@ export class PlayerView {
       .setAlpha(0.85)
       .setScale(1, 1.1)
       .setVisible(true);
-  }
-
-  private addCameraImpulse(x: number, y: number): void {
-    const scene = this.scene as Phaser.Scene & { addCameraImpulse?: (ix: number, iy: number) => void };
-    scene.addCameraImpulse?.(x, y);
-  }
-
-  private shakeCamera(durationMs: number, intensity: number): void {
-    const scene = this.scene as Phaser.Scene & {
-      requestScreenShake?: (durationMs: number, intensity: number) => void;
-    };
-    scene.requestScreenShake?.(durationMs, intensity);
   }
 
   private ensurePixelTexture(): void {
