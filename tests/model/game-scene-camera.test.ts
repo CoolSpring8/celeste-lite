@@ -71,6 +71,77 @@ describe("GameScene camera scroll", () => {
     expect([position.x, position.y]).toEqual([65.75, 250.875]);
   });
 
+  test("an intro holds the camera and resumes following on the tick control returns", async () => {
+    const scene = await createCameraScene(208, 296);
+    const position = scene.world.cameraController;
+    scene.player.reviveAt(208, 296, { type: "start", duration: 3 / 60 });
+    scene.setCameraOffset(0.5, 0);
+    runFrames(scene, 2);
+    expect(scene.player.inControl).toBeFalse();
+    expect(position.x).toBe(48);
+    runFrames(scene, 1);
+    expect(scene.player.inControl).toBeTrue();
+    expect(position.x).toBe(48.03694152832031);
+  });
+
+  test("forced intro following takes one step per player tick at every render rate", async () => {
+    for (const hz of [30, 60, 120, 144]) {
+      const scene = await createCameraScene(208, 296);
+      scene.player.reviveAt(208, 296, { type: "start", duration: 1 });
+      scene.setForceCameraUpdate(true);
+      scene.setCameraOffset(60, 0);
+      runFrames(scene, hz / 6, hz);
+      expect(scene.player.inControl).toBeFalse();
+      // Ten float32 follow steps, including both ticks of each 30 Hz frame.
+      expect(scene.world.cameraController.x).toBe(80.1505126953125);
+    }
+  });
+
+  test("forced follow cannot advance on a render without a player tick or in hitstop", async () => {
+    const scene = await createCameraScene(208, 296);
+    const position = scene.world.cameraController;
+    scene.setForceCameraUpdate(true);
+    scene.setCameraOffset(0.5, 0);
+    scene.freezeTimer = SIMULATION_DT;
+    runFrames(scene, 1, 120);
+    expect(position.x).toBe(48);
+    runFrames(scene, 1, 120);
+    expect(scene.freezeTimer).toBe(0);
+    expect(position.x).toBe(48);
+    runFrames(scene, 1);
+    expect(position.x).toBe(48.03694152832031);
+  });
+
+  test("death holds the old room until the checkpoint snap, then holds through reveal", async () => {
+    const scene = await createCameraScene(208, 296);
+    const position = scene.world.cameraController;
+    scene.playerView.startDeath = () => {};
+    scene.playerView.resetDeathRespawn = () => {};
+    scene.gameOptions.screenShakeEffects = false;
+    scene.spawnX = 548;
+    scene.spawnY = 112;
+    scene.beginNormalRespawn();
+    scene.setCameraOffset(12, 0);
+    scene.setForceCameraUpdate(true);
+    runFrames(scene, 23);
+    expect([position.x, position.y]).toEqual([48, 240]);
+    scene.setForceCameraUpdate(false);
+    runFrames(scene, 1);
+    expect(scene.player.state).toBe("intro_respawn");
+    expect([position.x, position.y]).toEqual([360, 22]);
+    scene.setCameraOffset(0, 20);
+    runFrames(scene, 4);
+    expect([position.x, position.y]).toEqual([360, 22]);
+  });
+
+  test("room exit captures the last player follow step before switching to the pan", async () => {
+    const scene = await createCameraScene(208, 296);
+    scene.player.x = 440;
+    runFrames(scene, 1);
+    expect(scene.roomTransition?.direction).toBe("right");
+    expect(scene.roomTransition?.fromScrollX).toBe(53.3194580078125);
+  });
+
   test("centers on the player origin and follows half-pixel changes without snapping", async () => {
     const scene = await createCameraScene(194, 350);
     const position = scene.world.cameraController;

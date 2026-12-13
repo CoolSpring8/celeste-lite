@@ -99,7 +99,6 @@ interface DeathRespawnSequenceState {
   elapsed: number;
   totalDuration: number;
   exploded: boolean;
-  revealStarted: boolean;
   respawnStarted: boolean;
   respawnSourceX: number;
   respawnSourceY: number;
@@ -400,9 +399,6 @@ export class GameScene extends Phaser.Scene {
       this.advanceDeathRespawn(effects);
       if (this.deathRespawnSequence !== null) {
         const snapshot = this.player.getSnapshot();
-        if (this.forceCameraUpdate || this.deathRespawnSequence.revealStarted) {
-          this.updateCamera(snapshot, presentationFrameDt);
-        }
         this.playerView.render(snapshot);
         this.renderLighting(snapshot);
         this.updateHUD(snapshot, effects);
@@ -417,7 +413,6 @@ export class GameScene extends Phaser.Scene {
     if (this.player.timePaused) {
       this.advancePlayerOnly(effects);
       const snapshot = this.player.getSnapshot();
-      this.updateCamera(snapshot, presentationFrameDt);
       this.playerView.render(snapshot);
       this.renderLighting(snapshot);
       this.updateHUD(snapshot, effects);
@@ -427,7 +422,6 @@ export class GameScene extends Phaser.Scene {
       return;
     }
 
-    let frozenFrame = this.freezeTimer > 0;
     let steps = 0;
     // A single render can span dash/refill startup, frozen ticks and control return.
     while (this.hasFixedStep() && steps < this.maxSteps) {
@@ -437,14 +431,17 @@ export class GameScene extends Phaser.Scene {
         continue;
       }
 
-      frozenFrame = false;
       this.advanceWorldFixedStep();
       this.player.update(this.fixedDt, this.gatherStepInput());
-      this.enforceCurrentRoomTopLimit();
+      // Player.Update follows before PlayerColliders and EnforceBounds can
+      // kill the player or hand the camera to a room transition.
+      const moved = this.player.getSnapshot();
+      this.updateCamera(moved, this.fixedDt);
+      this.enforceCurrentRoomTopLimit(moved.centerX);
       const freeze = this.player.consumeFreezeRequest();
       const refillFreeze = this.updateRefills();
 
-      let stepEffects = this.player.consumeEffects();
+      const stepEffects = this.player.consumeEffects();
       const stepSnapshot = this.player.getSnapshot();
       const spike = this.world.collidesWithSpike(
         this.player.getHurtboxBounds(),
@@ -462,7 +459,7 @@ export class GameScene extends Phaser.Scene {
         }
       }
 
-      let snapshot = this.player.getSnapshot();
+      const snapshot = this.player.getSnapshot();
       this.playerView.tick(snapshot, stepEffects, this.fixedDt);
       this.applyDisplacementEffects(snapshot, stepEffects);
       effects.push(...stepEffects);
@@ -473,9 +470,6 @@ export class GameScene extends Phaser.Scene {
       if (this.tryHandleBottomFallout(snapshot)) {
         break;
       }
-      snapshot = this.player.getSnapshot();
-
-      this.updateCamera(snapshot, this.fixedDt);
       this.finishSimulationStep();
       steps++;
 
@@ -491,9 +485,6 @@ export class GameScene extends Phaser.Scene {
     }
 
     const snapshot = this.player.getSnapshot();
-    if (frozenFrame && this.forceCameraUpdate) {
-      this.updateCamera(snapshot, presentationFrameDt);
-    }
     this.playerView.render(snapshot);
     this.renderLighting(snapshot);
 
@@ -956,7 +947,6 @@ export class GameScene extends Phaser.Scene {
     this.startDeathRespawnSequence({
       kind: "normal",
       exploded: false,
-      revealStarted: false,
       respawnStarted: false,
       respawnSourceX: snapshot.centerX,
       respawnSourceY: snapshot.centerY,
@@ -982,7 +972,6 @@ export class GameScene extends Phaser.Scene {
     this.startDeathRespawnSequence({
       kind: "spike",
       exploded: false,
-      revealStarted: false,
       respawnStarted: false,
       respawnSourceX: knockback.endX,
       respawnSourceY: knockback.endY,
@@ -1012,7 +1001,6 @@ export class GameScene extends Phaser.Scene {
 
     if (!sequence.respawnStarted && sequence.elapsed >= timings.wipeRevealAt) {
       this.revivePlayerAtCheckpoint("respawn", sequence.respawnSourceX, sequence.respawnSourceY);
-      sequence.revealStarted = true;
       sequence.respawnStarted = true;
     }
 
@@ -1220,6 +1208,7 @@ export class GameScene extends Phaser.Scene {
     }
     this.player.update(this.fixedDt, EMPTY_INPUT);
     const stepSnapshot = this.player.getSnapshot();
+    this.updateCamera(stepSnapshot, this.fixedDt);
     const stepEffects = this.player.consumeEffects();
     this.playerView.tick(stepSnapshot, stepEffects, this.fixedDt);
     this.applyDisplacementEffects(stepSnapshot, stepEffects);
@@ -1311,7 +1300,6 @@ export class GameScene extends Phaser.Scene {
     this.startDeathRespawnSequence({
       kind: "normal",
       exploded: false,
-      revealStarted: false,
       respawnStarted: false,
       respawnSourceX: snapshot.centerX,
       respawnSourceY: snapshot.centerY,
@@ -1321,9 +1309,8 @@ export class GameScene extends Phaser.Scene {
     return true;
   }
 
-  private enforceCurrentRoomTopLimit(): void {
-    const snapshot = this.player.getSnapshot();
-    const roomAbove = findAdjacentRoom(this.rooms, this.currentRoom, "up", snapshot.centerX);
+  private enforceCurrentRoomTopLimit(centerX: number): void {
+    const roomAbove = findAdjacentRoom(this.rooms, this.currentRoom, "up", centerX);
     if (roomAbove !== null) {
       return;
     }
@@ -1411,6 +1398,8 @@ export class GameScene extends Phaser.Scene {
     snapshot: ReturnType<Player["getSnapshot"]>,
     dt: number,
   ): void {
+    if (!this.forceCameraSnapNextFrame && !snapshot.inControl && !this.forceCameraUpdate) return;
+
     const target = this.computeCameraTarget(snapshot, this.currentRoom);
     if (this.forceCameraSnapNextFrame) {
       this.setCameraPosition(target.x, target.y);

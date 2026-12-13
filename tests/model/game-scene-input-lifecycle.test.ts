@@ -556,7 +556,6 @@ describe("GameScene input edge lifecycle", () => {
 
     (scene.onKeyDown as (event: KeyboardEvent) => void)(keyDown("KeyP"));
     scene.deathRespawnSequence = {
-      revealStarted: false,
       respawnStarted: false,
     };
     (scene.update as (time: number, delta: number) => void)(0, 16);
@@ -569,7 +568,6 @@ describe("GameScene input edge lifecycle", () => {
       getSnapshot: () => { dead: boolean; state: string };
     };
     scene.deathRespawnSequence = {
-      revealStarted: true,
       respawnStarted: true,
     };
     player.timePaused = true;
