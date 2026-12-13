@@ -399,7 +399,7 @@ describe("GameScene camera scroll", () => {
     expect(snap()).toEqual([34.06999969482422, 264]);
   });
 
-  test("snaps and room transitions project whole pixels without losing either endpoint", async () => {
+  test("a room pan holds for entry, eases for 0.65 s and reaches its exact target past 90%", async () => {
     const scene = await createCameraScene(208, 296);
     const camera = scene.cameras.main;
     const position = scene.world.cameraController;
@@ -410,18 +410,51 @@ describe("GameScene camera scroll", () => {
     expect([camera.scrollX, camera.scrollY]).toEqual([40, 255]);
 
     scene.player.x = 440;
+    scene.player.y = 320;
     scene.setCameraAnchor(450.5, 258.25, 1, 1);
     expect(scene.tryStartRoomTransition(scene.player.getSnapshot())).toBeTrue();
     const transition = scene.roomTransition!;
     expect([transition.fromScrollX, transition.fromScrollY]).toEqual([40.75, 255.875]);
-    scene.updateRoomTransition(transition.duration / 2);
-    scene.projectCamera();
-    expect(position.x).toBeGreaterThan(40.75);
-    expect(position.x).toBeLessThan(450.5);
-    expect([camera.scrollX, camera.scrollY]).toEqual([Math.floor(position.x), Math.floor(position.y)]);
-    scene.updateRoomTransition(transition.duration / 2);
-    scene.projectCamera();
+    runFrames(scene, 1);
+    expect([position.x, position.y]).toEqual([40.75, 255.875]);
+    // C# float samples of CubeOut(Approach(progress, 1, dt / 0.65f)).
+    runFrames(scene, 1);
+    expect([position.x, position.y]).toEqual([Math.fround(71.46803), Math.fround(256.05304)]);
+    runFrames(scene, 18);
+    expect([position.x, position.y]).toEqual([Math.fround(395.23984), Math.fround(257.9297)]);
+    expect([camera.scrollX, camera.scrollY]).toEqual([395, 257]);
+    runFrames(scene, 16);
+    expect([position.x, position.y]).toEqual([Math.fround(450.05795), Math.fround(258.24744)]);
+    runFrames(scene, 1);
+    expect([position.x, position.y]).toEqual([450.5, 258.25]);
+    runFrames(scene, 2);
+    expect(scene.roomTransition).toBe(transition);
+    runFrames(scene, 1);
+    expect(scene.roomTransition).toBeNull();
+    expect(scene.currentRoom).toBe(transition.to);
     expect([position.x, position.y]).toEqual([450.5, 258.25]);
     expect([camera.scrollX, camera.scrollY]).toEqual([450, 258]);
+  });
+
+  test("crossing a seam preserves the rest of the render frame on entry and exit", async () => {
+    async function cross(hz: number) {
+      const scene = await createCameraScene(208, 296);
+      scene.player.x = 440;
+      scene.player.y = 320;
+      scene.onKeyDown(keyDown("ArrowRight"));
+      const trace = [];
+      for (let i = 0; i < 21; i++) {
+        runFrames(scene, hz / 30, hz);
+        const position = scene.world.cameraController;
+        trace.push([position.x, position.y, scene.player.x, scene.player.y, scene.simulationTime]);
+      }
+      expect(scene.roomTransition).toBeNull();
+      expect(scene.currentRoom.id).toBe("legacy-crossing");
+      expect(scene.simulationTime).toBeCloseTo(42 / 60, 5);
+      expect(scene.player.vx).toBeGreaterThan(0);
+      return trace;
+    }
+    const expected = await cross(60);
+    for (const hz of [30, 90, 120]) expect(await cross(hz)).toEqual(expected);
   });
 });

@@ -354,9 +354,9 @@ describe("GameScene input edge lifecycle", () => {
     scene.syncRefillViews = () => {};
     delete scene.updateRoomTransition; // use the actual transition, not the input harness stub
     expect(scene.tryStartRoomTransition(player.getSnapshot())).toBeTrue();
+    runFrames(scene, 39);
     scene.onKeyDown(keyDown("KeyJ"));
-    scene.sampleGameplayInput(false);
-    scene.updateRoomTransition(1);
+    runFrames(scene, 1);
     expect(scene.currentRoom).toBe(upper);
     expect([scene.spawnX, scene.spawnY]).toEqual([116, 104]);
     expect(player.vy).toBe(-105);
@@ -368,7 +368,7 @@ describe("GameScene input edge lifecycle", () => {
       scene.tryStartRoomTransition(player.getSnapshot());
     }
     expect(scene.roomTransition?.direction).toBe("down");
-    scene.updateRoomTransition(1);
+    runFrames(scene, 40);
     expect(scene.currentRoom).toBe(lower);
     expect([scene.spawnX, scene.spawnY]).toEqual([76, 144]);
     scene.playerView.resetDeathRespawn = () => {};

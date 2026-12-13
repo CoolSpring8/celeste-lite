@@ -42,11 +42,14 @@ import { UnpauseRecovery } from "./pause/unpauseRecovery";
 import { clampRespawnSource, type PlayerIntroType } from "./player/intro";
 import {
   addFloat,
+  approach,
   clamp01Float,
   clampFloat,
+  divFloat,
   lerp,
   maxFloat,
   minFloat,
+  mulFloat,
   stepTimer,
   subFloat,
   toFloat,
@@ -87,8 +90,7 @@ interface RoomTransitionState {
   from: LevelRoom;
   to: LevelRoom;
   direction: RoomDirection;
-  elapsed: number;
-  duration: number;
+  cameraProgress: number | null;
   fromScrollX: number;
   fromScrollY: number;
   toScrollX: number;
@@ -119,7 +121,7 @@ interface IntroIrisState {
 
 const CAMERA_SMOOTH_BASE = toFloat(0.01);
 const CAMERA_BOOST_UPWARD_MAX_Y_OFFSET = 48;
-const ROOM_TRANSITION_DURATION = 0.65;
+const ROOM_TRANSITION_DURATION = toFloat(0.65);
 const ROOM_TOP_CLIMB_MARGIN = 8;
 const TILE_TEXTURE_KEY = "level-tiles";
 const TILE_EDGE_HEIGHT = Math.max(1, Math.round(WORLD.tile * 0.125));
@@ -378,12 +380,6 @@ export class GameScene extends Phaser.Scene {
 
     const effects: PlayerEffect[] = [];
 
-    if (this.roomTransition) {
-      this.advanceRoomTransition();
-      this.renderFrame(effects);
-      return;
-    }
-
     if (this.deathRespawnSequence !== null) {
       this.advanceDeathRespawn(effects);
       if (this.deathRespawnSequence !== null) {
@@ -400,8 +396,18 @@ export class GameScene extends Phaser.Scene {
     }
 
     let steps = 0;
-    // A single render can span dash/refill startup, frozen ticks and control return.
+    // A single render can span hitstop, either end of a pan and control return.
     while (this.hasFixedStep() && steps < this.maxSteps) {
+      if (this.roomTransition !== null) {
+        this.sampleGameplayInput(false);
+        this.player.tickInputBuffers(this.fixedDt, this.currentGameplayBufferHeldState());
+        this.advanceWorldFixedStep();
+        this.updateRoomTransition(this.fixedDt);
+        this.finishLevelStep();
+        steps++;
+        continue;
+      }
+
       if (this.freezeTimer > 0) {
         this.advanceFreezeStep();
         steps++;
@@ -430,15 +436,15 @@ export class GameScene extends Phaser.Scene {
       this.playerView.tick(stepSnapshot, stepEffects, this.fixedDt);
       effects.push(...stepEffects);
 
-      const interrupted = died ||
-        this.tryStartRoomTransition(stepSnapshot) ||
-        this.tryHandleBottomFallout(stepSnapshot);
+      const beganTransition = !died && this.tryStartRoomTransition(stepSnapshot);
+      const beganDeath = died || (!beganTransition && this.tryHandleBottomFallout(stepSnapshot));
       this.finishLevelStep();
       steps++;
-      if (interrupted) {
+      if (beganDeath) {
         this.accumulator = 0;
         break;
       }
+      if (beganTransition) continue;
 
       const stepFreeze = maxFloat(freeze, refillFreeze);
       if (stepFreeze > 0) {
@@ -545,23 +551,6 @@ export class GameScene extends Phaser.Scene {
         this.refillShakePending = false;
       }
       this.setFreezeEffectsPaused(false);
-    }
-  }
-
-  private advanceRoomTransition(): void {
-    let steps = 0;
-
-    while (this.roomTransition !== null && this.hasFixedStep() && steps < this.maxSteps) {
-      this.sampleGameplayInput(false);
-      this.player.tickInputBuffers(this.fixedDt, this.currentGameplayBufferHeldState());
-      this.advanceWorldFixedStep();
-      this.updateRoomTransition(this.fixedDt);
-      this.finishLevelStep();
-      steps++;
-    }
-
-    if (steps === this.maxSteps) {
-      this.accumulator = 0;
     }
   }
 
@@ -1221,8 +1210,7 @@ export class GameScene extends Phaser.Scene {
       from: this.currentRoom,
       to: nextRoom,
       direction,
-      elapsed: 0,
-      duration: ROOM_TRANSITION_DURATION,
+      cameraProgress: null,
       fromScrollX: camera.x,
       fromScrollY: camera.y,
       toScrollX: target.x,
@@ -1316,22 +1304,27 @@ export class GameScene extends Phaser.Scene {
 
     this.syncRefillViews();
 
-    transition.elapsed = Math.min(transition.duration, transition.elapsed + dt);
-    const t = transition.duration <= 0 ? 1 : transition.elapsed / transition.duration;
-    if (t < 1) {
-      const eased = Phaser.Math.Easing.Cubic.Out(t);
+    // The transition coroutine yields once before its first camera step.
+    const t = transition.cameraProgress === null
+      ? 0
+      : approach(transition.cameraProgress, 1, divFloat(dt, ROOM_TRANSITION_DURATION));
+    transition.cameraProgress = t;
+    if (t <= toFloat(0.9)) {
+      const remaining = subFloat(1, t);
+      const eased = subFloat(1, mulFloat(mulFloat(remaining, remaining), remaining));
       this.setCameraPosition(
-        Phaser.Math.Linear(transition.fromScrollX, transition.toScrollX, eased),
-        Phaser.Math.Linear(transition.fromScrollY, transition.toScrollY, eased),
+        lerp(transition.fromScrollX, transition.toScrollX, eased),
+        lerp(transition.fromScrollY, transition.toScrollY, eased),
       );
-      return;
+    } else {
+      this.setCameraPosition(transition.toScrollX, transition.toScrollY);
     }
+    if (t < 1) return;
 
     this.currentRoom = transition.to;
     this.roomTransition = null;
     this.setCheckpoint(this.currentRoom);
     this.player.onTransition(transition.direction);
-    this.setCameraPosition(transition.toScrollX, transition.toScrollY);
     this.forceCameraSnapNextFrame = false;
   }
 
